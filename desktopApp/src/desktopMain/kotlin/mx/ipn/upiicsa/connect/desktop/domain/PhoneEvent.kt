@@ -46,4 +46,19 @@ sealed class PhoneEvent {
      * El enlace físico con el teléfono se cerró (desconexión del par o latidos vencidos); la sesión debe finalizar.
      */
     data class LinkClosed(val reason: String) : PhoneEvent()
+
+    /**
+     * El emparejamiento ECDH concluyó: `pin` es el código SAS de 6 dígitos que ambos equipos deben mostrar.
+     */
+    data class PairingVerified(val pin: Int) : PhoneEvent()
+
+    /**
+     * El usuario activó o detuvo Music Mode desde el teléfono.
+     */
+    data class PhoneMusicModeChanged(val enabled: Boolean) : PhoneEvent()
+
+    /**
+     * El usuario activó o detuvo la cámara y el micrófono remotos desde el teléfono.
+     */
+    data class PhoneCameraMicChanged(val cameraEnabled: Boolean, val microphoneEnabled: Boolean, val useBackCamera: Boolean) : PhoneEvent()
 }

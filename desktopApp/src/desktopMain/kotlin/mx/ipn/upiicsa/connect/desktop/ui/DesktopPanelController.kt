@@ -98,6 +98,7 @@ class DesktopPanelController(
     fun start() {
         scope.launch { useCases.runPhoneEventLoop() }
         scope.launch { useCases.runClipboardWatchLoop() }
+        scope.launch { useCases.runNotificationActionLoop() }
         refreshDevices()
     }
 

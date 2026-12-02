@@ -79,7 +79,7 @@ object OsAdapterFactory {
                 notificationPort = if (systemIntegration) LinuxFreedesktopNotificationAdapter.forHost() else LinuxFreedesktopNotificationAdapter(),
                 clipboardPort = if (systemIntegration) LinuxClipboardAdapter.forHost() else LinuxClipboardAdapter(),
                 virtualDisplayPort = LinuxVirtualDisplayAdapter(),
-                virtualCameraMicPort = LinuxV4l2CameraMicAdapter(),
+                virtualCameraMicPort = if (systemIntegration) LinuxV4l2CameraMicAdapter.forHost() else LinuxV4l2CameraMicAdapter(),
                 audioSinkPort = LinuxPipeWireAudioSinkAdapter.forHost()
             )
             DesktopOsPlatform.WINDOWS -> OsPortBundle(

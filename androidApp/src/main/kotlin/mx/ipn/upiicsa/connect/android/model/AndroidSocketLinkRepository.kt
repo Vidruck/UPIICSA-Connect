@@ -4,6 +4,7 @@ import android.os.Build
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import mx.ipn.upiicsa.connect.shared.link.FrameSocketChannel
+import mx.ipn.upiicsa.connect.shared.link.PhonePairing
 import mx.ipn.upiicsa.connect.shared.link.UpiicsaLinkDefaults
 import mx.ipn.upiicsa.connect.shared.model.ConnectionDirection
 import mx.ipn.upiicsa.connect.shared.model.NotificationResolutionAction
@@ -27,6 +28,11 @@ sealed class DesktopLinkEvent {
     data class Hello(val desktopName: String, val pairingPin: Int) : DesktopLinkEvent()
 
     /**
+     * Emparejamiento ECDH concluido: `pairingPin` es el código SAS que también muestra el ordenador.
+     */
+    data class Paired(val pairingPin: Int) : DesktopLinkEvent()
+
+    /**
      * Texto copiado en el ordenador.
      */
     data class ClipboardFromDesktop(val text: String) : DesktopLinkEvent()
@@ -45,6 +51,16 @@ sealed class DesktopLinkEvent {
      * El ordenador cerró la conexión o el socket falló.
      */
     data class Closed(val reason: String) : DesktopLinkEvent()
+
+    /**
+     * El ordenador activó o detuvo Music Mode desde su panel.
+     */
+    data class MusicModeRequested(val enabled: Boolean) : DesktopLinkEvent()
+
+    /**
+     * El ordenador activó o detuvo la cámara y el micrófono remotos desde su panel.
+     */
+    data class CameraMicRequested(val cameraEnabled: Boolean, val microphoneEnabled: Boolean, val useBackCamera: Boolean) : DesktopLinkEvent()
 }
 
 /**
@@ -59,6 +75,9 @@ class AndroidSocketLinkRepository(
 
     @Volatile
     private var channel: FrameSocketChannel? = null
+
+    @Volatile
+    private var pairing: PhonePairing? = null
 
     /**
      * Descriptor del ordenador alcanzable por el túnel USB.
@@ -81,6 +100,9 @@ class AndroidSocketLinkRepository(
             val link = FrameSocketChannel.connect(host, port, rustCore, TransportType.USB_CABLE)
             channel = link
             link.send(ChannelMessage.HandshakeHello(direction, deviceName, pairingPin = 0))
+            val session = PhonePairing()
+            pairing = session
+            link.send(session.commit())
             null
         } catch (error: IOException) {
             disconnect()
@@ -121,6 +143,20 @@ class AndroidSocketLinkRepository(
                     emit(DesktopLinkEvent.Resolution(NotificationResolutionAction.MarkAsRead(message.notificationId)))
                 is ChannelMessage.NotificationDismiss ->
                     emit(DesktopLinkEvent.Resolution(NotificationResolutionAction.Dismiss(message.notificationId)))
+                is ChannelMessage.PairingKey -> {
+                    val result = pairing?.onDesktopKey(message)
+                    pairing = null
+                    if (result == null) {
+                        closeReason = "Emparejamiento rechazado: clave del ordenador inválida o inesperada"
+                        link.close()
+                    } else {
+                        sendQuietly(result.first)
+                        emit(DesktopLinkEvent.Paired(result.second))
+                    }
+                }
+                is ChannelMessage.MusicModeCommand -> emit(DesktopLinkEvent.MusicModeRequested(message.enabled))
+                is ChannelMessage.CameraMicCommand ->
+                    emit(DesktopLinkEvent.CameraMicRequested(message.cameraEnabled, message.microphoneEnabled, message.useBackCamera))
                 else -> Unit
             }
         }
@@ -149,6 +185,13 @@ class AndroidSocketLinkRepository(
      */
     suspend fun publishClipboard(text: String) {
         sendQuietly(ChannelMessage.ClipboardText(ContentOrigin.MOBILE, text))
+    }
+
+    /**
+     * Envía un mensaje multimedia u orden de servicio; las fallas cierran el enlace y se notifican en [events].
+     */
+    suspend fun sendMedia(message: ChannelMessage) {
+        sendQuietly(message)
     }
 
     /**

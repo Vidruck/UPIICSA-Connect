@@ -18,9 +18,40 @@ object FreedesktopNotifyCommands {
     private val replyIdPattern = Regex("""uint32 (\d+)""")
 
     /**
-     * Comando `Notify`; `replacesId` distinto de cero reemplaza una notificación ya mostrada.
+     * Clave de acción para marcar como leída.
      */
-    fun notify(summary: String, body: String, replacesId: Long, expireTimeoutMs: Int): List<String> =
+    const val ACTION_MARK_READ = "upiicsa-leida"
+
+    /**
+     * Clave de acción para descartar.
+     */
+    const val ACTION_DISMISS = "upiicsa-descartar"
+
+    /**
+     * Clave estándar de respuesta en línea que KDE Plasma muestra como campo de texto.
+     */
+    const val ACTION_INLINE_REPLY = "inline-reply"
+
+    /**
+     * Acciones (clave, etiqueta) que se ofrecen en la notificación; la respuesta en línea solo si la app la admite.
+     */
+    fun resolutionActions(supportsInlineReply: Boolean): List<Pair<String, String>> =
+        listOfNotNull(
+            (ACTION_INLINE_REPLY to "Responder").takeIf { supportsInlineReply },
+            ACTION_MARK_READ to "Marcar como leída",
+            ACTION_DISMISS to "Descartar"
+        )
+
+    /**
+     * Comando `Notify`; `replacesId` distinto de cero reemplaza una notificación ya mostrada y `actions` agrega botones.
+     */
+    fun notify(
+        summary: String,
+        body: String,
+        replacesId: Long,
+        expireTimeoutMs: Int,
+        actions: List<Pair<String, String>> = emptyList()
+    ): List<String> =
         baseCall + listOf(
             "--method", "org.freedesktop.Notifications.Notify",
             gvariantString(APP_NAME),
@@ -28,8 +59,12 @@ object FreedesktopNotifyCommands {
             gvariantString(ICON_NAME),
             gvariantString(summary.take(MAX_TEXT_CHARS)),
             gvariantString(markupEscape(body.take(MAX_TEXT_CHARS))),
-            "@as []",
-            "@a{sv} {}",
+            actionsLiteral(actions),
+            if (actions.any { it.first == ACTION_INLINE_REPLY }) {
+                "@a{sv} {'x-kde-reply-placeholder-text': <${gvariantString("Responder desde el ordenador")}>}"
+            } else {
+                "@a{sv} {}"
+            },
             "int32 $expireTimeoutMs"
         )
 
@@ -38,6 +73,18 @@ object FreedesktopNotifyCommands {
      */
     fun close(notificationId: Long): List<String> =
         baseCall + listOf("--method", "org.freedesktop.Notifications.CloseNotification", "uint32 $notificationId")
+
+    /**
+     * Comando de larga duración que imprime las señales del servidor de notificaciones del bus de sesión.
+     */
+    fun monitor(): List<String> =
+        listOf("gdbus", "monitor", "--session", "--dest", "org.freedesktop.Notifications", "--object-path", "/org/freedesktop/Notifications")
+
+    /**
+     * Arreglo GVariant `as` con pares clave/etiqueta intercalados, como exige la especificación de notificaciones.
+     */
+    private fun actionsLiteral(actions: List<Pair<String, String>>): String =
+        if (actions.isEmpty()) "@as []" else actions.flatMap { listOf(it.first, it.second) }.joinToString(", ", "[", "]") { gvariantString(it) }
 
     /**
      * Extrae el identificador de la respuesta de `Notify`, por ejemplo `(uint32 42,)`.

@@ -53,7 +53,7 @@ fun ClipboardScreen(
     ScreenColumn {
         SectionCard(
             title = "Enviar texto al teléfono",
-            subtitle = "El texto se escribe en el portapapeles del sistema y viaja cifrado por el canal 2",
+            subtitle = "El texto se escribe en el portapapeles del sistema y viaja por el canal 2 del enlace",
             icon = Icons.Rounded.ContentPasteGo,
             accent = tokens.info
         ) {

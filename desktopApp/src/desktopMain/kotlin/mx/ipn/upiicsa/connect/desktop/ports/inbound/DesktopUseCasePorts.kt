@@ -173,6 +173,12 @@ interface SessionObservationUseCase {
      * (suspende indefinidamente).
      */
     suspend fun runClipboardWatchLoop()
+
+    /**
+     * Aplica las resoluciones que el usuario elija con los botones de la notificación del sistema operativo
+     * (suspende indefinidamente).
+     */
+    suspend fun runNotificationActionLoop()
 }
 
 /**

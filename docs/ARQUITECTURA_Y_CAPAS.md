@@ -2,7 +2,7 @@
 
 Este documento detalla la organización estructural de **UPIICSA-Connect**, justificando la separación de responsabilidades entre el núcleo de alto rendimiento en **Rust**, la capa común en **Kotlin Multiplatform**, la arquitectura **Ports & Adapters (Hexagonal)** en escritorio (**Windows** y **GNU/Linux**) y el patrón **MVVM** en **Android**.
 
-> Actualizado en la intervención **IA-007** (2026-11-24).
+> Actualizado en la intervención **IA-014** (2026-12-02): se agregan la estructura de carpetas (§8), la justificación del patrón MVVM + Repository (§9) y el diagrama de componentes de la app Android (§10).
 
 ---
 
@@ -106,10 +106,10 @@ Cada capacidad del sistema operativo define un **Puerto de Salida (`Outbound Por
 
 | Puerto de Salida (`ports/outbound/OsAndTransportPorts.kt`) | Adaptador GNU/Linux (`adapters/os/linux/`) | Adaptador Windows (`adapters/os/windows/`) | Responsabilidad Única |
 | :--- | :--- | :--- | :--- |
-| `OsNotificationOutboundPort` | `LinuxFreedesktopNotificationAdapter` (`gdbus` → `org.freedesktop.Notifications`) | `WindowsWinRtNotificationAdapter` (toast WinRT con PowerShell `-EncodedCommand`) | Mostrar notificaciones del teléfono en el escritorio y retirarlas al resolverlas desde la PC. |
+| `OsNotificationOutboundPort` | `LinuxFreedesktopNotificationAdapter` (`gdbus` → `org.freedesktop.Notifications`) | `WindowsWinRtNotificationAdapter` (toast WinRT con PowerShell `-EncodedCommand`) | Mostrar notificaciones del teléfono en el escritorio, retirarlas al resolverlas desde la PC y entregar como `Flow` los botones pulsados en ellas (`systemActions`; en GNU/Linux con `gdbus monitor` vía `ProcessLineStreamer`). |
 | `OsClipboardOutboundPort` | `LinuxClipboardAdapter` (`wl-clipboard`, `xclip`, `xsel` o AWT) | `WindowsWin32ClipboardAdapter` (`Win32ClipboardApi`: `user32.dll`/`kernel32.dll` vía JNA) | Leer y escribir texto en el portapapeles del sistema operativo anfitrión. |
 | `OsVirtualDisplayOutboundPort` | `LinuxVirtualDisplayAdapter` | `WindowsIddCxDisplayAdapter` | Crear, redimensionar y capturar frames del monitor virtual secundario enviado a Android. |
-| `OsVirtualCameraMicOutboundPort` | `LinuxV4l2CameraMicAdapter` | `WindowsDirectShowCameraMicAdapter` | Inyectar video y audio provenientes de la cámara/micrófono del móvil en dispositivos virtuales. |
+| `OsVirtualCameraMicOutboundPort` | `LinuxV4l2CameraMicAdapter` (`ffmpeg` → `v4l2loopback`; `pactl` + `pacat` → micrófono virtual) | `WindowsDirectShowCameraMicAdapter` (simulado) | Inyectar video y audio provenientes de la cámara/micrófono del móvil en dispositivos virtuales. |
 | `OsAudioSinkOutboundPort` | `LinuxPipeWireAudioSinkAdapter` (prefiere el dispositivo ALSA `default` que enruta por PipeWire) | `WindowsWasapiAudioSinkAdapter` (dispositivo predeterminado) | Reproducir en la tarjeta de sonido del PC el flujo de audio de *Music Mode*. |
 | `DeviceTransportOutboundPort` | `MultiChannelTransportAdapter` (simulado) / `TcpLinkTransportAdapter` (real) | `MultiChannelTransportAdapter` (simulado) / `TcpLinkTransportAdapter` (real) | Negociar el enlace priorizando **Cable USB (1ª opción)** y serializar cada carga útil como `UpiicsaFrame`. |
 | `PhoneEventStreamOutboundPort` | `DummyPhoneEventStreamAdapter` (simulado) / `SocketPhoneEventStreamAdapter` (real) | `DummyPhoneEventStreamAdapter` (simulado) / `SocketPhoneEventStreamAdapter` (real) | Entregar como `Flow` los eventos del teléfono (notificaciones, portapapeles, PCM, micrófono, cámara, vsync y latidos). |
@@ -138,6 +138,9 @@ Las reglas anteriores se verifican automáticamente con `ArchitectureRulesTest` 
    - `notifications/UpiicsaNotificationListenerService` + `NotificationListenerHub`: Android crea el servicio al conceder el acceso a notificaciones; el *hub* compartido del proceso lo une con el repositorio. `NotificationMapper` (puro, probado en la JVM) decide qué notificaciones se espejan, y el servicio ejecuta las resoluciones con `RemoteInput`, la acción semántica de lectura o `cancelNotification`.
    - `AndroidSystemClipboardRepository`: `ClipboardManager` real (escritura del texto de la PC y escucha de copias mientras la app está en primer plano).
    - `AndroidMediaStreamRepository`: Music Mode (cada bloque PCM pasa por el DSP del core), micrófono, cámara y receptor de monitor secundario.
+   - `permissions/AppPermissions.kt` *(IA-014)*: `AppPermission`, `PermissionPurpose`, `PermissionRules` (puras, probadas en la JVM) y `AndroidPermissionRepository` (`checkSelfPermission`).
+   - `media/` *(IA-014)*: `AndroidAudioCapture` (micrófono y audio interno con `AudioPlaybackCaptureConfiguration`), `AndroidCameraCapture` (Camera2 → JPEG), `YuvConversion` (pura, probada en la JVM), `MediaProjectionHolder` y `RealMediaStreamer`, que envía `AudioPcmChunk`/`VideoFrame` por el enlace y emite niveles para los medidores.
+   - `service/LinkForegroundService` *(IA-014)*: servicio en primer plano `connectedDevice` con la notificación de estado; `AndroidLinkForegroundRepository` lo controla y `LinkServiceBridge` reenvía «Desconectar» al ViewModel sin acoplarlos.
    - `AndroidSocketLinkRepository`: enlace real con el ordenador (`127.0.0.1:47800` vía `adb reverse`) sobre `FrameSocketChannel`; devuelve los latidos como eco, traduce mensajes a `DesktopLinkEvent` y espeja notificaciones y portapapeles.
    - `nativecore/JniRustCoreBridge`: implementación de `RustCoreBridgeContract` sobre `libupiicsa_core_rs.so` (métodos `external` enlazados con `core-rust/src/jni_bridge.rs`, que delega en las mismas funciones de `ffi_bridge.rs`). `AndroidNativeCoreLoader.loadOrDummy()` la carga con `System.loadLibrary` y recurre a `DummyRustCoreBridge` si el APK no incluye el binario (compilaciones debug sin NDK). La fábrica del ViewModel inyecta el resultado en los repositorios, por lo que ViewModel y vistas siguen dependiendo solo del contrato.
 2. **ViewModel (`viewmodel/AndroidConnectionViewModel.kt`):**
@@ -195,9 +198,13 @@ Primer byte = etiqueta; textos UTF-8 con prefijo `u16`; booleanos estrictos 0/1;
 | `0x10` / `0x11` / `0x12` | Respuesta, Marcar leída, Descartar notificación | 1 |
 | `0x13` | Notificación publicada en el teléfono (id, app, paquete, remitente, cuerpo, admite respuesta) | 1 |
 | `0x20` | Texto de portapapeles + origen | 2 |
-| `0x30` | Cámara / micrófono / cámara trasera | 4 |
-| `0x40` | Music Mode + ganancia en milésimas | 5 |
-| `0x50` | Saludo de enlace (dirección, nombre, PIN, versión de protocolo `u16`; actual: 1) | 6 |
+| `0x30` | Cámara / micrófono / cámara trasera (orden en ambos sentidos) | 4 |
+| `0x31` | Cuadro de cámara: secuencia `u32`, ancho y alto `u16`, JPEG con prefijo `u32` *(v2)* | 4 |
+| `0x40` | Music Mode + ganancia en milésimas (orden en ambos sentidos) | 5 |
+| `0x41` | Bloque PCM 16 bits LE: flujo (1 Music Mode → canal 5, 2 micrófono → canal 4), secuencia `u32`, frecuencia `u32`, canales `u8` (1–2), muestras con prefijo `u32` (máx. 4 MiB) *(v2)* | 5 / 4 |
+| `0x50` | Saludo de enlace (dirección, nombre, PIN, versión de protocolo `u16`; actual: **2**) | 6 |
+| `0x51` | Compromiso de emparejamiento del teléfono: SHA-256 (32 bytes, prefijo `u32`) de su clave pública y su nonce *(v2)* | 6 |
+| `0x52` | Clave pública ECDH P-256 (X.509) y nonce de 16 bytes, ambos con prefijo `u32` *(v2)* | 6 |
 | `0x60` | Latido con marca de tiempo | 6 |
 
 ### 5.3 Enlace TCP (`shared/src/jvmCommonMain/.../link/FrameSocketChannel.kt`)
@@ -245,3 +252,157 @@ Definido de forma centralizada en `shared/src/commonMain/kotlin/mx/ipn/upiicsa/c
 | `.github/workflows/release.yml` | Etiqueta `v*` (publica) o manual (solo compila) | `.deb`, `.AppImage`, `.tar.gz` (Ubuntu 22.04); `.msi`, `.zip` (Windows); APK firmado (secretos `UPIICSA_ANDROID_KEYSTORE_B64`, `UPIICSA_KEYSTORE_PASSWORD`, `UPIICSA_KEY_ALIAS`, `UPIICSA_KEY_PASSWORD`); `SHA256SUMS.txt` y liberación con notas de `CHANGELOG.md`. |
 
 Los instaladores de escritorio empaquetan el core mediante `appResources` (tarea `stageRustCore`); en tiempo de ejecución `NativeCoreLoader` busca, en orden: `-Dupiicsa.core.lib.path` / `UPIICSA_CORE_LIB`, la carpeta `compose.application.resources.dir` y la ruta de bibliotecas del sistema.
+
+---
+
+## 8. Estructura de Carpetas y Capas Arquitectónicas
+
+```text
+UPIICSA-Connect/
+├── androidApp/                         App Android (MVVM + Repository)
+│   ├── build.gradle.kts                minSdk 26 / targetSdk 34, Compose, tarea buildRustAndroidCore
+│   └── src/
+│       ├── main/
+│       │   ├── AndroidManifest.xml     Permisos, MainActivity, servicios
+│       │   ├── kotlin/mx/ipn/upiicsa/connect/android/
+│       │   │   ├── MainActivity.kt     View: única Activity (punto de entrada y ciclo de vida)
+│       │   │   ├── ui/                 View: pantallas Compose sin lógica de negocio
+│       │   │   ├── viewmodel/          ViewModel: estado único StateFlow + eventos de UI
+│       │   │   └── model/              Model: repositorios y fuentes de datos
+│       │   │       ├── notifications/  NotificationListenerService + hub del proceso
+│       │   │       ├── media/          Captura real de audio y cámara y envío al ordenador (IA-014)
+│       │   │       ├── permissions/    Permisos en tiempo de ejecución: reglas y verificación (IA-014)
+│       │   │       ├── service/        Servicio en primer plano y notificación de estado (IA-014)
+│       │   │       └── nativecore/     Puente JNI hacia el core Rust
+│       │   └── res/                    Recursos (strings, colores, temas día/noche, íconos adaptables)
+│       └── test/                       Pruebas JVM (repositorios y ViewModel sin emulador)
+├── shared/                             Kotlin Multiplatform (desktop + android)
+│   └── src/
+│       ├── commonMain/.../shared/
+│       │   ├── model/                  Modelos de dominio transversales (ConnectionModels.kt)
+│       │   ├── protocol/               Códec binario, canales, reensamblador, contrato del core
+│       │   ├── ui/theme/               Tema UPIICSA-IPN claro/oscuro
+│       │   ├── ui/components/          Componentes Compose reutilizables
+│       │   └── util/                   Formateadores de presentación
+│       ├── jvmCommonMain/.../link/     FrameSocketChannel (TCP compartido escritorio/Android)
+│       ├── commonTest/                 Pruebas del códec y paridad con Rust
+│       └── desktopTest/                Pruebas del canal TCP
+├── desktopApp/                         Escritorio Windows / GNU/Linux (Ports & Adapters)
+│   └── src/desktopMain/kotlin/.../desktop/
+│       ├── domain/                     Agregado de sesión y eventos del teléfono
+│       ├── ports/inbound|outbound/     Casos de uso e interfaces hacia el S.O.
+│       ├── application/                Servicio de aplicación (StateFlow)
+│       ├── adapters/                   os/linux, os/windows, transport, audio, process, preferences, nativecore, simulation
+│       ├── ui/                         Controlador de presentación y 7 pantallas
+│       └── bootstrap/                  Raíz de composición (ventana, bandeja)
+├── core-rust/src/                      Core nativo: transport, protocol, stream_decoder, link_supervisor,
+│                                       audio_jitter, pairing, signal_dsp, ffi_bridge (C-ABI), jni_bridge (Android)
+├── docs/                               Documentación técnica (ver docs/README.md)
+├── packaging/                          Íconos e instalador AppImage
+├── scripts/                            Entorno, símbolos JNI, historial de commits
+└── .github/workflows/                  CI (ci.yml) y liberación (release.yml)
+```
+
+### Capas de la app Android
+
+| Capa | Paquete | Responsabilidad | Depende de |
+| :--- | :--- | :--- | :--- |
+| **View** | `MainActivity`, `ui/` | Dibujar el estado y reenviar gestos como llamadas a funciones del ViewModel. | `viewmodel/`, `shared/ui` |
+| **ViewModel** | `viewmodel/` | Mantener `AndroidConnectionUiState` (fuente única de verdad de la pantalla), orquestar corrutinas y decidir qué repositorio usar (simulado o real). | `model/`, `shared/model` |
+| **Model / Repository** | `model/` | Encapsular cada fuente de datos: enlace TCP, notificaciones del sistema, portapapeles, medios, emparejamiento y core nativo. | `shared/protocol`, `shared/link`, APIs de Android |
+| **Core nativo** | `model/nativecore/` + `core-rust` | Tramas CRC32, DSP y PIN mediante JNI, con respaldo `DummyRustCoreBridge`. | `RustCoreBridgeContract` |
+
+---
+
+## 9. Patrón Arquitectónico: MVVM + Repository (Android) y su Justificación
+
+La app Android implementa **MVVM (Model–View–ViewModel) con el patrón Repository**:
+
+```mermaid
+flowchart LR
+    V["View<br/>MainActivity + Compose"] -- "eventos (onConnect, onToggle…)" --> VM["ViewModel<br/>AndroidConnectionViewModel"]
+    VM -- "StateFlow&lt;UiState&gt;" --> V
+    VM -- "suspend / Flow" --> R["Repositories<br/>Socket, Notificaciones, Portapapeles, Medios, Emparejamiento"]
+    R --> DS["Fuentes de datos<br/>Socket TCP · NotificationListenerService · ClipboardManager · core Rust (JNI)"]
+```
+
+**Por qué MVVM + Repository y no MVC o MVP:**
+
+| Criterio | MVC | MVP | **MVVM + Repository (elegido)** |
+| :--- | :--- | :--- | :--- |
+| Encaje con Compose | La Activity actúa como controlador y vista a la vez; con Compose se mezcla lógica en la UI. | El Presenter llama a la vista por interfaz (`view.showX()`), modelo imperativo opuesto a Compose. | Compose es declarativo: la vista solo **observa un estado** (`collectAsStateWithLifecycle`), exactamente lo que expone el ViewModel. |
+| Ciclo de vida | El controlador muere con la Activity (rotación = pérdida de estado y de sockets). | El Presenter debe separarse/reconectarse manualmente a la vista. | `ViewModel` de Jetpack **sobrevive a cambios de configuración**; `viewModelScope` cancela las corrutinas al destruirse. El enlace TCP no se reabre al rotar. |
+| Pruebas | Lógica atada a la Activity: requiere instrumentación. | Presenter probable, pero con *mocks* de la vista. | ViewModel y repositorios se prueban en la **JVM sin emulador** (`AndroidConnectionViewModelRealTest`, `AndroidSocketLinkRepositoryTest`, `NotificationListenerHubTest`). |
+| Sustitución de fuentes | — | — | Cada repositorio oculta su fuente: el ViewModel alterna entre el **teléfono/PC simulados** y el **enlace real** (`notificationSource()`), y entre el core nativo y `DummyRustCoreBridge`, sin cambiar la vista. |
+| Coherencia con el escritorio | — | — | El escritorio usa Ports & Adapters con un servicio que también expone `StateFlow`; ambos lados comparten modelos, protocolo y componentes desde `shared`. |
+
+Reglas que se cumplen y verifican en revisión:
+1. La vista **no** importa repositorios ni APIs de red; solo recibe `uiState` y lambdas (`viewModel::connectToDesktop`).
+2. El ViewModel **no** referencia `Activity`, `Composable` ni recursos; recibe un `Context` de aplicación solo en la fábrica para construir repositorios del sistema.
+3. Los repositorios exponen funciones `suspend` y `Flow`; no conocen el estado de la UI.
+4. El estado es **inmutable** (`data class` + `copy`) y se actualiza atómicamente con `MutableStateFlow.update`.
+
+---
+
+## 10. Diagrama de Componentes de la Aplicación
+
+```mermaid
+flowchart TB
+    subgraph Telefono["Teléfono Android (androidApp)"]
+        direction TB
+        MA["«Activity» MainActivity"]
+        UI["«Compose» AndroidConnectionPanelScreen<br/>+ 5 pestañas"]
+        VM["«ViewModel» AndroidConnectionViewModel"]
+        subgraph Repos["«Repository»"]
+            RS["AndroidSocketLinkRepository"]
+            RN["AndroidSystemNotificationRepository<br/>/ AndroidNotificationBridgeRepository (simulado)"]
+            RC["AndroidSystemClipboardRepository"]
+            RM["AndroidMediaStreamRepository"]
+            RP["AndroidPairingRepository"]
+            RD["AndroidDeviceRepository (simulado)"]
+        end
+        NLS["«Service» UpiicsaNotificationListenerService"]
+        FGS["«Service» LinkForegroundService<br/>(notificación de estado)"]
+        RF["AndroidLinkForegroundRepository"]
+        RPm["AndroidPermissionRepository"]
+        VM --> RF --> FGS
+        VM --> RPm
+        HUB["NotificationListenerHub"]
+        JNI["JniRustCoreBridge → libupiicsa_core_rs.so"]
+        MA --> UI --> VM --> Repos
+        RN --> HUB
+        NLS --> HUB
+        RS --> FSC
+        RS --> JNI
+        RM --> JNI
+        RP --> JNI
+    end
+
+    subgraph Compartido["shared (KMP)"]
+        FSC["FrameSocketChannel"]
+        CODEC["ChannelMessageCodec + FrameReassembler"]
+        THEME["UpiicsaTheme + ui/components"]
+        FSC --> CODEC
+    end
+
+    subgraph PC["Ordenador (desktopApp)"]
+        TCP["TcpLinkSession :47800 (loopback)"]
+        ADB["AdbDeviceBridge (adb reverse)"]
+        SVC["DesktopConnectionService"]
+        OS["Adaptadores del S.O.<br/>(notificaciones, portapapeles, audio, cámara)"]
+        TCP --> SVC --> OS
+        ADB -.-> TCP
+    end
+
+    UI -.-> THEME
+    FSC <== "cable USB · túnel adb reverse · tramas UpiicsaFrame" ==> TCP
+    SO["Android OS<br/>(NotificationManager, ClipboardManager)"]
+    NLS --- SO
+    RC --- SO
+```
+
+Interfaces entre componentes:
+- **View ↔ ViewModel:** `StateFlow<AndroidConnectionUiState>` (salida) y funciones públicas del ViewModel (entrada).
+- **ViewModel ↔ Repositorios:** funciones `suspend` y `Flow` (`events()`, `incomingNotifications()`, `changes()`).
+- **Repositorios ↔ core:** `RustCoreBridgeContract` (JNI o simulado).
+- **Teléfono ↔ Ordenador:** protocolo binario de §5 sobre TCP; en el cable USB, `adb reverse tcp:47800 tcp:47800`.

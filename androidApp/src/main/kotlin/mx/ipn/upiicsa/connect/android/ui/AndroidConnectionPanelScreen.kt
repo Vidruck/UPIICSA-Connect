@@ -33,6 +33,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import mx.ipn.upiicsa.connect.android.viewmodel.AndroidConnectionUiState
@@ -78,6 +81,8 @@ fun AndroidConnectionPanelScreen(viewModel: AndroidConnectionViewModel) {
                 )
             }
         ) { padding ->
+            PermissionRequestEffect(request = uiState.pendingPermissionRequest, onResult = viewModel::onPermissionsResult)
+            ProjectionRequestEffect(pending = uiState.pendingProjectionRequest, onResult = viewModel::onProjectionResult)
             Box(modifier = Modifier.fillMaxSize().padding(padding)) {
                 when (uiState.selectedTab) {
                     AndroidTab.ENLACE -> EnlaceTab(
@@ -87,7 +92,8 @@ fun AndroidConnectionPanelScreen(viewModel: AndroidConnectionViewModel) {
                         onConnect = viewModel::connectToDesktop,
                         onDisconnect = viewModel::disconnectDesktop,
                         onRescan = viewModel::cargarEstadoInicial,
-                        onRealLinkToggle = viewModel::setRealLinkEnabled
+                        onRealLinkToggle = viewModel::setRealLinkEnabled,
+                        onRetryPermission = viewModel::retryPermissions
                     )
                     AndroidTab.AVISOS -> AvisosTab(
                         uiState = uiState,
@@ -103,7 +109,8 @@ fun AndroidConnectionPanelScreen(viewModel: AndroidConnectionViewModel) {
                     AndroidTab.MULTIMEDIA -> MultimediaTab(
                         uiState = uiState,
                         onToggleMusic = viewModel::toggleMusicMode,
-                        onToggleCameraMic = viewModel::toggleCameraAndMic
+                        onToggleCameraMic = viewModel::toggleCameraAndMic,
+                        onRetryPermission = viewModel::retryPermissions
                     )
                     AndroidTab.PANTALLA -> PantallaTab(
                         uiState = uiState,
@@ -116,7 +123,8 @@ fun AndroidConnectionPanelScreen(viewModel: AndroidConnectionViewModel) {
 }
 
 /**
- * Encabezado con emblema, estado del enlace y selector cíclico de tema.
+ * Encabezado con emblema, estado del enlace y selector cíclico de tema; el mensaje de estado es una región viva que
+ * TalkBack anuncia al cambiar.
  */
 @Composable
 private fun EncabezadoMovilUpiicsa(uiState: AndroidConnectionUiState, onCycleTheme: () -> Unit) {
@@ -136,7 +144,8 @@ private fun EncabezadoMovilUpiicsa(uiState: AndroidConnectionUiState, onCycleThe
                         text = uiState.statusMessage,
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1
+                        maxLines = 1,
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
                     )
                 }
                 ConnectionStatusBadge(uiState.status)

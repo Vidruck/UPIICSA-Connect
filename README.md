@@ -38,6 +38,7 @@ Plataforma multiplataforma de convergencia y continuidad entre equipos de escrit
 
 ## Documentación Técnica y Seguimiento
 
+- [`docs/README.md`](docs/README.md) — **Índice de la documentación técnica por tema** (plataforma, ciclo de vida, arquitectura, navegación, accesibilidad, permisos, datos, seguridad, historial y auditoría IA).
 - [`docs/PLAN_DE_FASES.md`](docs/PLAN_DE_FASES.md) — Plan maestro por fases y grado real de cumplimiento actual.
 - [`docs/ARQUITECTURA_Y_CAPAS.md`](docs/ARQUITECTURA_Y_CAPAS.md) — Diagramas y especificación de capas, infraestructura y puertos/adaptadores.
 - [`docs/CONTRATOS_DUMMY.md`](docs/CONTRATOS_DUMMY.md) — Inventario explícito de contratos dummy y datos hardcodeados para pruebas.
@@ -86,7 +87,9 @@ Con el enlace real, el escritorio usa además el portapapeles y las notificacion
 - **GNU/Linux:** instale `wl-clipboard` (Wayland) o `xclip`/`xsel` (X11) para el portapapeles; sin ellos se usa el de AWT. Las notificaciones requieren `gdbus` (paquete `libglib2.0-bin`) y un demonio de notificaciones (GNOME, KDE, etc.).
 - **Windows:** portapapeles por `user32.dll`; las notificaciones aparecen como toasts de *Windows PowerShell*.
 
-*Music Mode* reproduce el audio en la tarjeta de sonido de la PC en ambos modos.
+*Music Mode* reproduce el audio en la tarjeta de sonido de la PC en ambos modos; con el enlace real el audio proviene de las apps del teléfono (Android 10+).
+
+**Cámara y micrófono del teléfono en GNU/Linux:** instale `v4l2loopback` (`sudo modprobe v4l2loopback exclusive_caps=1 card_label=UPIICSA`), `ffmpeg` y las utilidades de PulseAudio/PipeWire (`pactl`, `pacat`). La cámara aparece como dispositivo `/dev/videoN` y el micrófono como «Microfono-UPIICSA-Connect». En Windows aún no hay dispositivos virtuales.
 
 ## Compilación, Ejecución y Pruebas
 

@@ -12,6 +12,14 @@ enum class ContentOrigin(val wireId: Int) {
 }
 
 /**
+ * Flujo de audio al que pertenece un bloque PCM, equivalente a `AudioStreamKind` de core-rust/src/protocol.rs.
+ */
+enum class AudioStreamKind(val wireId: Int) {
+    MUSIC_MODE(1),
+    MICROPHONE(2)
+}
+
+/**
  * Mensajes de aplicación tipados que viajan dentro de la carga útil de una trama, equivalentes a `ChannelMessage` en Rust.
  */
 sealed class ChannelMessage {
@@ -70,15 +78,100 @@ sealed class ChannelMessage {
     data class Heartbeat(val timestampMs: Long) : ChannelMessage()
 
     /**
+     * Bloque de audio PCM de 16 bits con signo (little-endian) del teléfono: Music Mode o micrófono remoto.
+     */
+    class AudioPcmChunk(
+        val stream: AudioStreamKind,
+        val sequence: Long,
+        val sampleRateHz: Int,
+        val channels: Int,
+        val pcm: ByteArray
+    ) : ChannelMessage() {
+
+        /**
+         * Igualdad por contenido (incluido el arreglo de muestras).
+         */
+        override fun equals(other: Any?): Boolean = other is AudioPcmChunk && stream == other.stream &&
+            sequence == other.sequence && sampleRateHz == other.sampleRateHz && channels == other.channels &&
+            pcm.contentEquals(other.pcm)
+
+        /**
+         * Código hash coherente con [equals].
+         */
+        override fun hashCode(): Int = ((stream.hashCode() * 31 + sequence.hashCode()) * 31 + sampleRateHz) * 31 + pcm.contentHashCode()
+
+        /**
+         * Representación breve sin volcar las muestras.
+         */
+        override fun toString(): String = "AudioPcmChunk($stream, seq=$sequence, ${sampleRateHz}Hz, ${channels}ch, ${pcm.size} B)"
+    }
+
+    /**
+     * Cuadro de la cámara del teléfono comprimido en JPEG.
+     */
+    class VideoFrame(val sequence: Long, val width: Int, val height: Int, val jpeg: ByteArray) : ChannelMessage() {
+
+        /**
+         * Igualdad por contenido (incluida la imagen).
+         */
+        override fun equals(other: Any?): Boolean = other is VideoFrame && sequence == other.sequence &&
+            width == other.width && height == other.height && jpeg.contentEquals(other.jpeg)
+
+        /**
+         * Código hash coherente con [equals].
+         */
+        override fun hashCode(): Int = ((sequence.hashCode() * 31 + width) * 31 + height) * 31 + jpeg.contentHashCode()
+
+        /**
+         * Representación breve sin volcar la imagen.
+         */
+        override fun toString(): String = "VideoFrame(seq=$sequence, ${width}x$height, ${jpeg.size} B)"
+    }
+
+    /**
+     * Compromiso del teléfono: SHA-256 de su clave pública y su nonce, enviado antes de conocer la clave del ordenador.
+     */
+    class PairingCommit(val commitment: ByteArray) : ChannelMessage() {
+
+        /**
+         * Igualdad por contenido.
+         */
+        override fun equals(other: Any?): Boolean = other is PairingCommit && commitment.contentEquals(other.commitment)
+
+        /**
+         * Código hash coherente con [equals].
+         */
+        override fun hashCode(): Int = commitment.contentHashCode()
+    }
+
+    /**
+     * Clave pública ECDH P-256 (X.509) y nonce aleatorio de un extremo.
+     */
+    class PairingKey(val publicKey: ByteArray, val nonce: ByteArray) : ChannelMessage() {
+
+        /**
+         * Igualdad por contenido.
+         */
+        override fun equals(other: Any?): Boolean =
+            other is PairingKey && publicKey.contentEquals(other.publicKey) && nonce.contentEquals(other.nonce)
+
+        /**
+         * Código hash coherente con [equals].
+         */
+        override fun hashCode(): Int = publicKey.contentHashCode() * 31 + nonce.contentHashCode()
+    }
+
+    /**
      * Canal lógico por el que debe enviarse el mensaje.
      */
     val channel: ServiceChannel
         get() = when (this) {
             is NotificationReply, is NotificationMarkRead, is NotificationDismiss, is NotificationPosted -> ServiceChannel.NOTIFICATION_RESOLUTION
             is ClipboardText -> ServiceChannel.CLIPBOARD_SYNC
-            is CameraMicCommand -> ServiceChannel.WEBCAM_MIC_STREAM
+            is CameraMicCommand, is VideoFrame -> ServiceChannel.WEBCAM_MIC_STREAM
             is MusicModeCommand -> ServiceChannel.MUSIC_MODE_AUDIO
-            is HandshakeHello, is Heartbeat -> ServiceChannel.SESSION_CONTROL
+            is AudioPcmChunk -> if (stream == AudioStreamKind.MUSIC_MODE) ServiceChannel.MUSIC_MODE_AUDIO else ServiceChannel.WEBCAM_MIC_STREAM
+            is HandshakeHello, is Heartbeat, is PairingCommit, is PairingKey -> ServiceChannel.SESSION_CONTROL
         }
 
     companion object {
@@ -119,7 +212,12 @@ object ChannelMessageCodec {
     /**
      * Versión del formato de mensajes (igual a `PROTOCOL_VERSION` de protocol.rs); ambos extremos deben coincidir.
      */
-    const val PROTOCOL_VERSION = 1
+    const val PROTOCOL_VERSION = 2
+
+    /**
+     * Longitud máxima de un bloque binario de audio o video (igual a `MAX_BLOB_BYTES` y al límite de la trama).
+     */
+    const val MAX_BLOB_BYTES = 4 * 1024 * 1024
 
 
     private const val TAG_NOTIFICATION_REPLY = 0x10
@@ -128,8 +226,12 @@ object ChannelMessageCodec {
     private const val TAG_NOTIFICATION_POSTED = 0x13
     private const val TAG_CLIPBOARD_TEXT = 0x20
     private const val TAG_CAMERA_MIC_COMMAND = 0x30
+    private const val TAG_VIDEO_FRAME = 0x31
     private const val TAG_MUSIC_MODE_COMMAND = 0x40
+    private const val TAG_AUDIO_PCM_CHUNK = 0x41
     private const val TAG_HANDSHAKE_HELLO = 0x50
+    private const val TAG_PAIRING_COMMIT = 0x51
+    private const val TAG_PAIRING_KEY = 0x52
     private const val TAG_HEARTBEAT = 0x60
     private const val MAX_TEXT_BYTES = 0xFFFF
 
@@ -188,6 +290,30 @@ object ChannelMessageCodec {
                 out.byte(TAG_HEARTBEAT)
                 out.u64(message.timestampMs)
             }
+            is ChannelMessage.AudioPcmChunk -> {
+                out.byte(TAG_AUDIO_PCM_CHUNK)
+                out.byte(message.stream.wireId)
+                out.u32(message.sequence)
+                out.u32(message.sampleRateHz.toLong())
+                out.byte(message.channels)
+                out.blob(message.pcm)
+            }
+            is ChannelMessage.VideoFrame -> {
+                out.byte(TAG_VIDEO_FRAME)
+                out.u32(message.sequence)
+                out.u16(message.width.coerceIn(0, 0xFFFF))
+                out.u16(message.height.coerceIn(0, 0xFFFF))
+                out.blob(message.jpeg)
+            }
+            is ChannelMessage.PairingCommit -> {
+                out.byte(TAG_PAIRING_COMMIT)
+                out.blob(message.commitment)
+            }
+            is ChannelMessage.PairingKey -> {
+                out.byte(TAG_PAIRING_KEY)
+                out.blob(message.publicKey)
+                out.blob(message.nonce)
+            }
         }
         return out.toByteArray()
     }
@@ -226,6 +352,19 @@ object ChannelMessageCodec {
                 ChannelMessage.HandshakeHello(direction, reader.text(), reader.u32().toInt(), reader.u16())
             }
             TAG_HEARTBEAT -> ChannelMessage.Heartbeat(reader.u64())
+            TAG_AUDIO_PCM_CHUNK -> {
+                val streamId = reader.u8()
+                val stream = AudioStreamKind.entries.firstOrNull { it.wireId == streamId }
+                    ?: throw ChannelProtocolException(ProtocolErrorKind.INVALID_ENUM_VALUE)
+                val sequence = reader.u32()
+                val sampleRate = reader.u32().toInt()
+                val channels = reader.u8().takeIf { it == 1 || it == 2 }
+                    ?: throw ChannelProtocolException(ProtocolErrorKind.INVALID_ENUM_VALUE)
+                ChannelMessage.AudioPcmChunk(stream, sequence, sampleRate, channels, reader.blob())
+            }
+            TAG_VIDEO_FRAME -> ChannelMessage.VideoFrame(reader.u32(), reader.u16(), reader.u16(), reader.blob())
+            TAG_PAIRING_COMMIT -> ChannelMessage.PairingCommit(reader.blob())
+            TAG_PAIRING_KEY -> ChannelMessage.PairingKey(reader.blob(), reader.blob())
             else -> throw ChannelProtocolException(ProtocolErrorKind.UNKNOWN_TAG)
         }
         reader.finish()
@@ -245,13 +384,44 @@ object ChannelMessageCodec {
      * Acumulador de bytes en orden big-endian.
      */
     private class ByteWriter {
-        private val buffer = ArrayList<Byte>(32)
+        private var buffer = ByteArray(64)
+        private var size = 0
+
+        /**
+         * Garantiza espacio para `extra` bytes duplicando la capacidad (sin cajas por byte, apto para audio y video).
+         */
+        private fun ensure(extra: Int) {
+            if (size + extra > buffer.size) {
+                buffer = buffer.copyOf(maxOf(buffer.size * 2, size + extra))
+            }
+        }
 
         /**
          * Agrega un byte sin signo.
          */
         fun byte(value: Int) {
-            buffer.add(value.toByte())
+            ensure(1)
+            buffer[size++] = value.toByte()
+        }
+
+        /**
+         * Agrega bytes sin prefijo.
+         */
+        fun raw(values: ByteArray) {
+            ensure(values.size)
+            values.copyInto(buffer, size)
+            size += values.size
+        }
+
+        /**
+         * Agrega un bloque binario precedido por su longitud u32.
+         */
+        fun blob(values: ByteArray) {
+            if (values.size > MAX_BLOB_BYTES) {
+                throw ChannelProtocolException(ProtocolErrorKind.TEXT_TOO_LONG)
+            }
+            u32(values.size.toLong())
+            raw(values)
         }
 
         /**
@@ -289,18 +459,18 @@ object ChannelMessageCodec {
          * Agrega un texto UTF-8 precedido por su longitud u16.
          */
         fun text(value: String) {
-            val raw = value.encodeToByteArray()
-            if (raw.size > MAX_TEXT_BYTES) {
+            val encoded = value.encodeToByteArray()
+            if (encoded.size > MAX_TEXT_BYTES) {
                 throw ChannelProtocolException(ProtocolErrorKind.TEXT_TOO_LONG)
             }
-            u16(raw.size)
-            raw.forEach { buffer.add(it) }
+            u16(encoded.size)
+            raw(encoded)
         }
 
         /**
          * Devuelve el contenido acumulado.
          */
-        fun toByteArray(): ByteArray = buffer.toByteArray()
+        fun toByteArray(): ByteArray = buffer.copyOf(size)
     }
 
     /**
@@ -358,6 +528,22 @@ object ChannelMessageCodec {
             } catch (error: CharacterCodingException) {
                 throw ChannelProtocolException(ProtocolErrorKind.INVALID_UTF8)
             }
+        }
+
+        /**
+         * Lee un bloque binario prefijado por longitud u32 sin exceder [MAX_BLOB_BYTES].
+         */
+        fun blob(): ByteArray {
+            val length = u32()
+            if (length > MAX_BLOB_BYTES) {
+                throw ChannelProtocolException(ProtocolErrorKind.TEXT_TOO_LONG)
+            }
+            if (position + length > bytes.size) {
+                throw ChannelProtocolException(ProtocolErrorKind.TRUNCATED)
+            }
+            val raw = bytes.copyOfRange(position, position + length.toInt())
+            position += length.toInt()
+            return raw
         }
 
         /**

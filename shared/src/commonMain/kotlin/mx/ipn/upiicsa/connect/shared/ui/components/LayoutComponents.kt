@@ -1,6 +1,7 @@
 package mx.ipn.upiicsa.connect.shared.ui.components
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,6 +26,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -90,7 +92,8 @@ fun SectionCard(
 }
 
 /**
- * Fila de activación de un servicio con icono, título, descripción e interruptor.
+ * Fila de activación de un servicio con icono, título, descripción e interruptor. Toda la fila es el objetivo táctil
+ * y TalkBack la anuncia como un solo interruptor con su título y descripción.
  */
 @Composable
 fun ServiceToggleRow(
@@ -104,7 +107,9 @@ fun ServiceToggleRow(
     accent: Color = MaterialTheme.colorScheme.primary
 ) {
     Row(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = onCheckedChange),
         horizontalArrangement = Arrangement.spacedBy(14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -139,7 +144,7 @@ fun ServiceToggleRow(
         }
         Switch(
             checked = checked,
-            onCheckedChange = onCheckedChange,
+            onCheckedChange = null,
             enabled = enabled,
             colors = SwitchDefaults.colors(checkedTrackColor = accent)
         )
