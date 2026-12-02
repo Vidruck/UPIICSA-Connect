@@ -1,6 +1,6 @@
 # Historial de Commits — UPIICSA-Connect
 
-Historial generado automáticamente con `scripts/generar-historial-commits.sh` desde la rama `feat/emparejamiento-seguro`.
+Historial generado automáticamente con `scripts/generar-historial-commits.sh` desde la rama `dev`.
 Equivale al historial de *Version Control → Log* de Android Studio. Las fusiones (`Fusionar …`) corresponden a
 Pull Requests hacia `dev`; el alcance del mensaje (`feat(android)`, `docs`, etc.) indica el módulo afectado.
 
@@ -10,8 +10,8 @@ Pull Requests hacia `dev`; el alcance del mensaje (`feat(android)`, `docs`, etc.
 
 | Dato | Valor |
 | :--- | :--- |
-| Commits totales | 45 |
-| Fusiones (Pull Requests) | 6 |
+| Commits totales | 52 |
+| Fusiones (Pull Requests) | 7 |
 | Primer commit | 2026-11-18 |
 | Último commit | 2026-12-02 |
 | Etiquetas | v0.1.0-alpha |
@@ -20,11 +20,12 @@ Pull Requests hacia `dev`; el alcance del mensaje (`feat(android)`, `docs`, etc.
 
 | Tipo | Cantidad |
 | :--- | ---: |
-| `feat` | 24 |
-| `docs` | 9 |
+| `feat` | 28 |
+| `docs` | 11 |
 | `merge` | 6 |
 | `ci` | 3 |
 | `chore` | 3 |
+| `otro` | 1 |
 
 ## Historial cronológico
 
@@ -75,3 +76,10 @@ Pull Requests hacia `dev`; el alcance del mensaje (`feat(android)`, `docs`, etc.
 | 43 | 2026-12-02 | `090d102` |  | feat(android): captura real de audio interno, micrófono y cámara hacia el ordenador |
 | 44 | 2026-12-02 | `7cb67a8` |  | feat(seguridad): emparejamiento ECDH P-256 con compromiso y código SAS de 6 dígitos |
 | 45 | 2026-12-02 | `1cd6638` |  | docs: registrar la intervención IA-014 completa y actualizar el plan de fases al 78% |
+| 46 | 2026-12-02 | `69c2e02` |  | docs: regenerar el historial de commits |
+| 47 | 2026-12-02 | `5b85eed` |  | Merge branch 'feat/emparejamiento-seguro' into dev |
+| 48 | 2026-12-02 | `8538aa3` |  | feat(desktop): botones de resolución en los toasts de Windows con un proceso residente de PowerShell |
+| 49 | 2026-12-02 | `5ac2994` |  | feat(enlace): canal cifrado AES-256-GCM, confirmación del PIN y enlace por Wi-Fi con descubrimiento y reconexión |
+| 50 | 2026-12-02 | `42def4b` |  | feat(medios): H.264 por hardware con corrección de giro, Opus y negociación de códecs |
+| 51 | 2026-12-02 | `79d848c` |  | feat(monitor): pantalla del ordenador en la tablet con H.264 y retorno táctil; R8, AppImage con actualización delta y script E2E |
+| 52 | 2026-12-02 | `1449dcb` |  | docs: registrar la intervención IA-015, la revisión de seguridad y el avance al 93% con los pendientes por hardware justificados |
