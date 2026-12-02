@@ -14,10 +14,10 @@ Este documento controla el avance real del proyecto **UPIICSA-Connect**, detalla
 | **Fase 2** | Core Nativo Rust (Transporte Priorizado, Framing CRC32, Protocolo y DSP *Music Mode*) | **En Progreso (Core 0.3.0; binding JNA en escritorio y JNI en Android empaquetados en los instaladores; códecs Opus/H.264 pendientes)** | **90%** |
 | **Fase 3** | Conectividad Real USB (AOAv2/ADB) y Fallback Inalámbrico (Wi-Fi/Bluetooth) | **En Progreso (Enlace real TCP por cable USB con `adb reverse`, reensamblado y latidos en escritorio y Android, probado E2E en bucle local; saludo con versión de protocolo; Wi-Fi/mTLS, Bluetooth y AOAv2 pendientes)** | **65%** |
 | **Fase 4** | Resolución de Notificaciones y Portapapeles Bidireccional | **En Progreso (Portapapeles y notificaciones reales en GNU/Linux, Windows y Android con el enlace real; botones de acción en las notificaciones de GNU/Linux; en Android, compilado y probado en la JVM pero sin probar en un dispositivo; botones en los toasts de Windows pendientes)** | **82%** |
-| **Fase 5** | Music Mode y Cámara/Micrófono Virtual para Videollamadas | **En Progreso (Cadena PCM -> DSP -> tarjeta de sonido real de la PC con Java Sound; permisos y servicio en primer plano en Android; captura en Android y cámara/micrófono virtuales pendientes)** | **55%** |
+| **Fase 5** | Music Mode y Cámara/Micrófono Virtual para Videollamadas | **En Progreso (Captura real en Android — audio interno, micrófono y cámara — por el protocolo v2; reproducción en la tarjeta de sonido de la PC; cámara y micrófono virtuales en GNU/Linux; sin probar en dispositivo; Windows virtual, rotación y Opus pendientes)** | **78%** |
 | **Fase 6** | Monitor Secundario (Tablet/Android), Pruebas Integrales E2E y Empaquetado | **En Progreso (CI en GNU/Linux, Windows y Android; liberación automatizada `.deb`/`.AppImage`/`.msi`/portables/APK firmado; drivers de pantalla y E2E con dispositivos pendientes)** | **45%** |
 
-**Avance Global (promedio simple de las 6 fases):** **73%** (antes 71%).
+**Avance Global (promedio simple de las 6 fases):** **77%** (antes 71%).
 
 ---
 
@@ -87,16 +87,19 @@ Este documento controla el avance real del proyecto **UPIICSA-Connect**, detalla
 - [x] *(IA-010)* `ClipboardManager` real en Android con el enlace real: el texto de la PC se copia al teléfono y lo copiado en el teléfono (con la app en primer plano, límite de Android 10+) se envía a la PC sin eco. **Sin probar en dispositivo.**
 - [x] *(IA-011)* Relectura automática del portapapeles de Android al regresar la app a primer plano (`onResume`), botón explícito **«Enviar portapapeles del teléfono»**, captura segura de `SecurityException` en `PendingIntent` y prueba de integración JVM del `AndroidConnectionViewModel` sobre socket loopback.
 
-### Fase 5: Music Mode y Cámara/Micrófono Virtual — **55% Completada**
+### Fase 5: Music Mode y Cámara/Micrófono Virtual — **78% Completada**
 - [x] Flujo *Music Mode* en dominio, DSP Rust (`process_music_mode_pcm_block`), ViewModel Android y panel de escritorio.
 - [x] Adaptadores segregados `LinuxPipeWireAudioSinkAdapter`, `WindowsWasapiAudioSinkAdapter`, `LinuxV4l2CameraMicAdapter` y `WindowsDirectShowCameraMicAdapter`.
 - [x] *(IA-006)* `PcmJitterBuffer` (Rust): reordenamiento por secuencia, ocultamiento de pérdidas con silencio y telemetría.
 - [x] *(IA-006)* Cadena continua PCM -> DSP del core -> sumidero del S.O. con medidor de nivel en vivo y control de ganancia.
 - [x] *(IA-006)* Interruptores independientes de cámara, micrófono y cámara trasera con vista previa y medidor de micrófono.
 - [x] *(IA-014)* Base Android para medios reales: permisos en tiempo de ejecución `CAMERA`/`RECORD_AUDIO` (con caso denegado y denegado permanentemente) y servicio en primer plano `LinkForegroundService` con notificación de estado (PIN, «Desconectar») que mantiene el enlace en segundo plano; `POST_NOTIFICATIONS` opcional en Android 13+. **Pruebas JVM; sin probar en dispositivo.**
-- [ ] Captura real de audio interno Android mediante `AudioPlaybackCaptureConfiguration` (Android 10+) o proyección de sesión multimedia.
+- [x] *(IA-014)* Protocolo v2: mensajes `AudioPcmChunk` (`0x41`, PCM 16 bits 48 kHz con secuencia) y `VideoFrame` (`0x31`, JPEG) en Rust y Kotlin con vectores compartidos; `PROTOCOL_VERSION = 2`.
+- [x] *(IA-014)* Captura real en Android con el enlace real: audio interno con `MediaProjection` + `AudioPlaybackCaptureConfiguration` (Android 10+; consentimiento del sistema y servicio `mediaProjection`), micrófono con `AudioRecord` y cámara frontal/trasera con Camera2 (YUV → JPEG 640×480, 15 fps). Las órdenes de Music Mode y cámara viajan en ambos sentidos sin eco. **Pruebas JVM; sin probar en dispositivo.**
 - [x] *(IA-009)* Reproducción real en la tarjeta de sonido de la PC con `javax.sound.sampled` (ALSA/PipeWire en GNU/Linux, DirectSound/WASAPI en Windows) en un hilo propio con cola acotada que descarta bloques atrasados sin frenar el enlace.
-- [ ] Creación de dispositivo virtual `/dev/video*` (`v4l2loopback`) en Linux y fuente virtual MediaFoundation/DirectShow en Windows usando `CameraX` + `AudioRecord` desde Android.
+- [x] *(IA-014)* GNU/Linux: cámara virtual en `v4l2loopback` alimentada por `ffmpeg` (MJPEG → YUV 4:2:0) y micrófono virtual «Microfono-UPIICSA-Connect» con `pactl` (sumidero nulo + `module-remap-source`) y `pacat`, mediante tuberías con cola acotada. **Probado con procesos falsos; falta prueba con teléfono.**
+- [ ] Windows: fuente virtual MediaFoundation/DirectShow para cámara y micrófono (requiere controlador o *Frame Server*).
+- [ ] Rotación/espejo de la imagen de la cámara según la orientación del sensor y códec Opus para el audio.
 
 ### Fase 6: Monitor Secundario, Pruebas E2E y Empaquetado — **45% Completada**
 - [x] Modelos `SecondaryDisplayConfig`, puertos `OsVirtualDisplayOutboundPort` y adaptadores `LinuxVirtualDisplayAdapter` / `WindowsIddCxDisplayAdapter`.
@@ -144,6 +147,7 @@ Pendiente para la sesión con teléfono conectado (no se usa emulador):
 - [ ] Portapapeles en ambos sentidos, relectura al volver a primer plano y botón «Enviar portapapeles del teléfono».
 - [ ] Permisos: conceder, negar una vez, negar permanentemente (tarjeta y «Abrir ajustes de la app») para cámara/micrófono y notificaciones (Android 13+).
 - [ ] Notificación de estado: aparece al conectar, muestra el PIN, «Desconectar» cierra el enlace y el enlace sobrevive con la app en segundo plano.
+- [ ] Music Mode real: consentimiento «Iniciar grabación», audio de una app de música audible en la PC; cámara frontal/trasera visible en `/dev/videoN` (OBS, Meet) y micrófono «Microfono-UPIICSA-Connect» en GNU/Linux (`sudo modprobe v4l2loopback`, `ffmpeg`, `pactl`, `pacat`).
 - [ ] Accesibilidad con TalkBack y *Accessibility Scanner* en las 5 pestañas.
 - [ ] Capturas de cada vista en claro y oscuro en `docs/capturas/android/` y comentarios en `UI_NAVEGACION_Y_ACCESIBILIDAD.md` §5.2.
 

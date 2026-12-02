@@ -1,5 +1,7 @@
 package mx.ipn.upiicsa.connect.android.viewmodel
 
+import android.content.Intent
+import android.media.projection.MediaProjection
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -54,6 +56,25 @@ private class RecordingForegroundController : LinkForegroundController {
      * Solicitudes de desconexión simuladas.
      */
     override fun disconnectRequests(): Flow<Unit> = requests
+
+    /**
+     * Registra los tipos de medios declarados.
+     */
+    override fun setMediaCapabilities(camera: Boolean, microphone: Boolean) {
+        calls += "medios:$camera,$microphone"
+    }
+
+    /**
+     * Sin proyección en la JVM.
+     */
+    override suspend fun startProjection(resultCode: Int, data: Intent): MediaProjection? = null
+
+    /**
+     * Registra la detención de la proyección.
+     */
+    override fun stopProjection() {
+        calls += "detener-proyeccion"
+    }
 }
 
 /**

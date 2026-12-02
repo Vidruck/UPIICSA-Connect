@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
 import android.net.Uri
+import android.media.projection.MediaProjectionManager
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -50,6 +51,26 @@ fun PermissionRequestEffect(
     LaunchedEffect(request) {
         if (request != null) {
             launcher.launch(request.permissions.map { it.manifestName }.toTypedArray())
+        }
+    }
+}
+
+/**
+ * Abre el diálogo del sistema «Iniciar grabación o transmisión» cuando el ViewModel lo solicita (Music Mode real) y le
+ * devuelve el resultado; el `Intent` de respuesta se entrega al servicio en primer plano para obtener la proyección.
+ */
+@Composable
+fun ProjectionRequestEffect(pending: Boolean, onResult: (Boolean, Int, Intent?) -> Unit) {
+    val context = LocalContext.current
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        onResult(result.resultCode == Activity.RESULT_OK, result.resultCode, result.data)
+    }
+    LaunchedEffect(pending) {
+        val manager = context.getSystemService(MediaProjectionManager::class.java)
+        if (pending && manager != null) {
+            launcher.launch(manager.createScreenCaptureIntent())
+        } else if (pending) {
+            onResult(false, Activity.RESULT_CANCELED, null)
         }
     }
 }

@@ -8,16 +8,24 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.media.projection.MediaProjection
+import android.media.projection.MediaProjectionManager
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 import mx.ipn.upiicsa.connect.android.MainActivity
 import mx.ipn.upiicsa.connect.android.R
+import mx.ipn.upiicsa.connect.android.model.media.MediaProjectionHolder
 
 /**
  * Contrato de la capa Model para mantener el enlace vivo en segundo plano con una notificación de estado.
@@ -38,6 +46,22 @@ interface LinkForegroundController {
      * Pulsaciones de «Desconectar» en la notificación de estado.
      */
     fun disconnectRequests(): Flow<Unit>
+
+    /**
+     * Declara si la cámara y el micrófono están en uso para promover el servicio con esos tipos (Android 11+).
+     */
+    fun setMediaCapabilities(camera: Boolean, microphone: Boolean)
+
+    /**
+     * Inicia la proyección para capturar el audio interno con el consentimiento (`resultCode`, `data`) del usuario;
+     * retorna `null` si el sistema no la entregó a tiempo.
+     */
+    suspend fun startProjection(resultCode: Int, data: Intent): MediaProjection?
+
+    /**
+     * Detiene la proyección activa.
+     */
+    fun stopProjection()
 }
 
 /**
@@ -69,10 +93,52 @@ class AndroidLinkForegroundRepository(private val context: Context) : LinkForegr
      * Arranca el servicio con `startForegroundService`; si Android lo impide (app en segundo plano), se ignora.
      */
     override fun show(title: String, text: String) {
-        val intent = Intent(context, LinkForegroundService::class.java)
-            .setAction(LinkForegroundService.ACTION_SHOW)
-            .putExtra(LinkForegroundService.EXTRA_TITLE, title)
-            .putExtra(LinkForegroundService.EXTRA_TEXT, text)
+        send(
+            Intent(context, LinkForegroundService::class.java)
+                .setAction(LinkForegroundService.ACTION_SHOW)
+                .putExtra(LinkForegroundService.EXTRA_TITLE, title)
+                .putExtra(LinkForegroundService.EXTRA_TEXT, text)
+        )
+    }
+
+    /**
+     * Actualiza los tipos del servicio en primer plano.
+     */
+    override fun setMediaCapabilities(camera: Boolean, microphone: Boolean) {
+        send(
+            Intent(context, LinkForegroundService::class.java)
+                .setAction(LinkForegroundService.ACTION_CAPABILITIES)
+                .putExtra(LinkForegroundService.EXTRA_CAMERA, camera)
+                .putExtra(LinkForegroundService.EXTRA_MICROPHONE, microphone)
+        )
+    }
+
+    /**
+     * Entrega el consentimiento al servicio, que se promueve como `mediaProjection` antes de obtener la proyección.
+     */
+    override suspend fun startProjection(resultCode: Int, data: Intent): MediaProjection? {
+        MediaProjectionHolder.clear()
+        send(
+            Intent(context, LinkForegroundService::class.java)
+                .setAction(LinkForegroundService.ACTION_PROJECTION)
+                .putExtra(LinkForegroundService.EXTRA_RESULT_CODE, resultCode)
+                .putExtra(LinkForegroundService.EXTRA_RESULT_DATA, data)
+        )
+        return withTimeoutOrNull(PROJECTION_TIMEOUT_MS) { MediaProjectionHolder.projection.filterNotNull().first() }
+    }
+
+    /**
+     * Detiene la proyección y retira el tipo `mediaProjection` del servicio.
+     */
+    override fun stopProjection() {
+        MediaProjectionHolder.clear()
+        send(Intent(context, LinkForegroundService::class.java).setAction(LinkForegroundService.ACTION_STOP_PROJECTION))
+    }
+
+    /**
+     * Entrega la orden al servicio con `startForegroundService`.
+     */
+    private fun send(intent: Intent) {
         try {
             ContextCompat.startForegroundService(context, intent)
         } catch (error: IllegalStateException) {
@@ -92,6 +158,10 @@ class AndroidLinkForegroundRepository(private val context: Context) : LinkForegr
      * Solicitudes de desconexión de la notificación de estado.
      */
     override fun disconnectRequests(): Flow<Unit> = LinkServiceBridge.disconnectRequests
+
+    private companion object {
+        const val PROJECTION_TIMEOUT_MS = 5_000L
+    }
 }
 
 /**
@@ -99,6 +169,12 @@ class AndroidLinkForegroundRepository(private val context: Context) : LinkForegr
  * enlace con el ordenador y muestra la notificación de estado con el PIN y la acción «Desconectar».
  */
 class LinkForegroundService : Service() {
+
+    private var title: String = ""
+    private var text: String = ""
+    private var cameraInUse = false
+    private var microphoneInUse = false
+    private var projectionInUse = false
 
     /**
      * Servicio iniciado, no enlazado.
@@ -109,22 +185,101 @@ class LinkForegroundService : Service() {
      * Muestra o actualiza la notificación de estado, o reenvía la desconexión pedida desde la notificación.
      */
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == ACTION_DISCONNECT) {
-            LinkServiceBridge.requestDisconnect()
+        when (intent?.action) {
+            ACTION_DISCONNECT -> {
+                LinkServiceBridge.requestDisconnect()
+                return START_NOT_STICKY
+            }
+            ACTION_CAPABILITIES -> {
+                cameraInUse = intent.getBooleanExtra(EXTRA_CAMERA, false)
+                microphoneInUse = intent.getBooleanExtra(EXTRA_MICROPHONE, false)
+            }
+            ACTION_PROJECTION -> projectionInUse = true
+            ACTION_STOP_PROJECTION -> projectionInUse = false
+            else -> {
+                title = intent?.getStringExtra(EXTRA_TITLE) ?: getString(R.string.app_name)
+                text = intent?.getStringExtra(EXTRA_TEXT).orEmpty()
+            }
+        }
+        if (!promote()) {
+            stopSelf()
             return START_NOT_STICKY
         }
-        val notification = buildNotification(
-            title = intent?.getStringExtra(EXTRA_TITLE) ?: getString(R.string.app_name),
-            text = intent?.getStringExtra(EXTRA_TEXT).orEmpty()
-        )
-        val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE else 0
-        try {
-            ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, type)
-        } catch (error: RuntimeException) {
-            // [DECISIÓN TÉCNICA]: Si el sistema rechaza el primer plano (restricciones de Android 12+/14), el servicio se detiene sin cerrar la app.
-            stopSelf()
+        if (intent?.action == ACTION_PROJECTION) {
+            obtainProjection(intent)
         }
         return START_NOT_STICKY
+    }
+
+    /**
+     * Llama a `startForeground` con los tipos en uso; si Android rechaza los tipos de medios (por ejemplo, desde segundo
+     * plano), reintenta solo con `connectedDevice` para no perder el enlace.
+     */
+    private fun promote(): Boolean {
+        val notification = buildNotification(title.ifEmpty { getString(R.string.app_name) }, text)
+        for (type in listOf(currentTypes(), baseType()).distinct()) {
+            try {
+                ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, type)
+                return true
+            } catch (error: RuntimeException) {
+                // [DECISIÓN TÉCNICA]: Android 12+/14 puede rechazar el primer plano o un tipo de medio; se intenta el tipo base antes de rendirse.
+                projectionInUse = false
+            }
+        }
+        return false
+    }
+
+    /**
+     * Tipo base del servicio (`connectedDevice` desde Android 10).
+     */
+    private fun baseType(): Int =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE else 0
+
+    /**
+     * Tipos según los medios en uso (cámara y micrófono desde Android 11; proyección desde Android 10).
+     */
+    private fun currentTypes(): Int {
+        var types = baseType()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && projectionInUse) {
+            types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            if (cameraInUse) types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA
+            if (microphoneInUse || projectionInUse) types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+        }
+        return types
+    }
+
+    /**
+     * Obtiene la proyección después de promover el servicio (obligatorio en Android 14) y la publica en el proceso.
+     */
+    private fun obtainProjection(intent: Intent) {
+        val data = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            intent.getParcelableExtra(EXTRA_RESULT_DATA, Intent::class.java)
+        } else {
+            @Suppress("DEPRECATION")
+            intent.getParcelableExtra(EXTRA_RESULT_DATA)
+        } ?: return
+        val manager = getSystemService(MediaProjectionManager::class.java) ?: return
+        val projection = try {
+            manager.getMediaProjection(intent.getIntExtra(EXTRA_RESULT_CODE, 0), data)
+        } catch (error: RuntimeException) {
+            null
+        } ?: return
+        projection.registerCallback(object : MediaProjection.Callback() {
+            override fun onStop() {
+                MediaProjectionHolder.forget(projection)
+            }
+        }, Handler(Looper.getMainLooper()))
+        MediaProjectionHolder.publish(projection)
+    }
+
+    /**
+     * Detiene la proyección si el servicio termina.
+     */
+    override fun onDestroy() {
+        MediaProjectionHolder.clear()
+        super.onDestroy()
     }
 
     /**
@@ -175,6 +330,13 @@ class LinkForegroundService : Service() {
     companion object {
         const val ACTION_SHOW = "mx.ipn.upiicsa.connect.android.action.MOSTRAR_ENLACE"
         const val ACTION_DISCONNECT = "mx.ipn.upiicsa.connect.android.action.DESCONECTAR"
+        const val ACTION_CAPABILITIES = "mx.ipn.upiicsa.connect.android.action.MEDIOS"
+        const val ACTION_PROJECTION = "mx.ipn.upiicsa.connect.android.action.PROYECCION"
+        const val ACTION_STOP_PROJECTION = "mx.ipn.upiicsa.connect.android.action.DETENER_PROYECCION"
+        const val EXTRA_CAMERA = "camara"
+        const val EXTRA_MICROPHONE = "microfono"
+        const val EXTRA_RESULT_CODE = "codigo_resultado"
+        const val EXTRA_RESULT_DATA = "datos_resultado"
         const val EXTRA_TITLE = "titulo"
         const val EXTRA_TEXT = "texto"
         private const val CHANNEL_ID = "estado_enlace"

@@ -45,6 +45,16 @@ sealed class DesktopLinkEvent {
      * El ordenador cerró la conexión o el socket falló.
      */
     data class Closed(val reason: String) : DesktopLinkEvent()
+
+    /**
+     * El ordenador activó o detuvo Music Mode desde su panel.
+     */
+    data class MusicModeRequested(val enabled: Boolean) : DesktopLinkEvent()
+
+    /**
+     * El ordenador activó o detuvo la cámara y el micrófono remotos desde su panel.
+     */
+    data class CameraMicRequested(val cameraEnabled: Boolean, val microphoneEnabled: Boolean, val useBackCamera: Boolean) : DesktopLinkEvent()
 }
 
 /**
@@ -121,6 +131,9 @@ class AndroidSocketLinkRepository(
                     emit(DesktopLinkEvent.Resolution(NotificationResolutionAction.MarkAsRead(message.notificationId)))
                 is ChannelMessage.NotificationDismiss ->
                     emit(DesktopLinkEvent.Resolution(NotificationResolutionAction.Dismiss(message.notificationId)))
+                is ChannelMessage.MusicModeCommand -> emit(DesktopLinkEvent.MusicModeRequested(message.enabled))
+                is ChannelMessage.CameraMicCommand ->
+                    emit(DesktopLinkEvent.CameraMicRequested(message.cameraEnabled, message.microphoneEnabled, message.useBackCamera))
                 else -> Unit
             }
         }
@@ -149,6 +162,13 @@ class AndroidSocketLinkRepository(
      */
     suspend fun publishClipboard(text: String) {
         sendQuietly(ChannelMessage.ClipboardText(ContentOrigin.MOBILE, text))
+    }
+
+    /**
+     * Envía un mensaje multimedia u orden de servicio; las fallas cierran el enlace y se notifican en [events].
+     */
+    suspend fun sendMedia(message: ChannelMessage) {
+        sendQuietly(message)
     }
 
     /**

@@ -23,6 +23,8 @@ flowchart LR
     S1 -- "Volver (onResume → refreshSystemAccess)" --> A
     MA -- "Ícono de tema" --> T["Ciclo de tema<br/>Automático → Claro → Oscuro"]
     M -- "Activar cámara/mic o Music Mode" --> PD["Diálogo de permisos del sistema"]
+    M -- "Music Mode con enlace real" --> PJ["Diálogo «Iniciar grabación o transmisión»"]
+    PJ -- "Aceptar / Cancelar" --> M
     PD -- "Denegado permanentemente → Abrir ajustes" --> S2["Ajustes de la app"]
     S2 -- "Volver (onResume)" --> M
     N(["Notificación de estado"]) -- "Tocar" --> MA
@@ -84,6 +86,7 @@ sequenceDiagram
 | **Enviar portapapeles del teléfono** | `sendSystemClipboardToDesktop()` | Lee `ClipboardManager` y lo envía sin eco. |
 | Interruptores de *Music Mode*, cámara/mic, monitor | `toggleMusicMode`, `toggleCameraAndMic`, `toggleSecondaryDisplay` | Configuran el repositorio de medios y los flujos de nivel. |
 | Volver a la app (`onResume`) | `refreshSystemAccess()` | Revisa permisos y acceso a notificaciones y relee el portapapeles. |
+| Responder «Iniciar grabación o transmisión» | `onProjectionResult(aceptado, código, datos)` | Inicia o cancela la captura real del audio interno. |
 | Responder el diálogo de permisos | `onPermissionsResult(...)` | Actualiza el estado del permiso y, si se concedió, reanuda la acción pendiente. |
 | **Conceder permiso** (tarjeta) | `retryPermissions(purpose)` | Vuelve a abrir el diálogo tras una negación simple. |
 | **Desconectar** en la notificación de estado | `disconnectDesktop()` (vía `LinkServiceBridge`) | Cierra el enlace aunque la app esté en segundo plano. |

@@ -11,9 +11,9 @@ Cubre los sensores y componentes de hardware utilizados, el manejo de permisos e
 | **Puerto USB** (depuración ADB) | Medio prioritario del enlace: túnel `adb reverse tcp:47800` hacia el ordenador. | Socket TCP a `127.0.0.1` (el túnel lo crea la PC) | Implementado (sin probar en dispositivo). |
 | **Red Wi-Fi** | Medio de respaldo (prioridad 2) con descubrimiento NSD y mTLS. | `NsdManager`, `ConnectivityManager` | Planeado (v0.4.0). Permisos `ACCESS_NETWORK_STATE` / `ACCESS_WIFI_STATE` ya declarados. |
 | **Bluetooth** | Respaldo RFCOMM/L2CAP para control y notificaciones sin Wi-Fi. | `BluetoothSocket` | Planeado (v0.4.0). |
-| **Cámara** (frontal / trasera) | Webcam virtual del ordenador para videollamadas. | Camera2 / CameraX | Permiso en tiempo de ejecución implementado (IA-014); captura real en Fase 5. |
-| **Micrófono** | Entrada de audio virtual del ordenador. | `AudioRecord` | Permiso en tiempo de ejecución implementado (IA-014); captura real en Fase 5. |
-| **Salida de audio interna** | *Music Mode*: captura del audio que reproduce el teléfono para enviarlo a la tarjeta de sonido de la PC. | `MediaProjection` + `AudioPlaybackCaptureConfiguration` (Android 10+) | Fase 5 (pendiente). Hoy: PCM simulado procesado por el DSP real. |
+| **Cámara** (frontal / trasera) | Webcam virtual del ordenador para videollamadas. | Camera2 + `ImageReader` (YUV → JPEG 640×480, máx. 15 fps) | Implementado con el enlace real (IA-014); sin probar en dispositivo. Llega a `/dev/videoN` (`v4l2loopback`) en GNU/Linux. |
+| **Micrófono** | Entrada de audio virtual del ordenador. | `AudioRecord` (PCM 16 bits, 48 kHz, mono, bloques de 20 ms) | Implementado con el enlace real (IA-014); sin probar en dispositivo. Llega a la fuente «Microfono-UPIICSA-Connect» en GNU/Linux. |
+| **Salida de audio interna** | *Music Mode*: captura del audio que reproduce el teléfono para enviarlo a la tarjeta de sonido de la PC. | `MediaProjection` + `AudioPlaybackCaptureConfiguration` (Android 10+; usos media, juego y desconocido) | Implementado con el enlace real (IA-014); sin probar en dispositivo. Las apps que prohíben la captura quedan fuera. En Android 8–9 no es posible y se informa. |
 | **Pantalla táctil** (tablet) | Monitor secundario con retorno táctil/lápiz. | `MediaCodec` + eventos táctiles | Fase 6 (pendiente). |
 | Portapapeles del sistema | Sincronización bidireccional de texto. | `ClipboardManager` | Implementado. |
 | Centro de notificaciones | Lectura y resolución de notificaciones de otras apps. | `NotificationListenerService` + `RemoteInput` | Implementado. |
@@ -76,6 +76,9 @@ sequenceDiagram
 
 - **Separación MVVM:** el ViewModel decide *qué* falta (`PermissionChecker`, probado en la JVM) y guarda la acción pendiente; la vista es la única que conoce la `Activity`, por lo que lanza el diálogo con `rememberLauncherForActivityResult` y consulta `shouldShowRequestPermissionRationale`.
 - **Estados (`PermissionStatus`):** `GRANTED`, `NOT_REQUESTED`, `DENIED` (negado una vez; Android aún mostraría el diálogo) y `PERMANENTLY_DENIED` (el usuario eligió «No volver a preguntar» o lo negó dos veces; el diálogo ya no aparece). Regla en `PermissionRules.statusAfterResult`.
+
+### 2.2.1 Consentimiento de captura (Music Mode real)
+Además de `RECORD_AUDIO`, capturar el audio interno exige el diálogo del sistema **«Iniciar grabación o transmisión»** (`MediaProjectionManager.createScreenCaptureIntent`). La vista lo lanza cuando el ViewModel marca `pendingProjectionRequest`; el resultado se entrega al servicio en primer plano, que **primero** se promueve con el tipo `mediaProjection` y **después** obtiene la `MediaProjection` (orden obligatorio en Android 14). Si el usuario cancela, Music Mode no se activa y se informa «Captura del audio del teléfono cancelada». El servicio también se promueve con los tipos `camera` y `microphone` mientras se transmiten (Android 11+), con `FOREGROUND_SERVICE_CAMERA`, `_MICROPHONE` y `_MEDIA_PROJECTION` declarados.
 
 ### 2.3 Caso de permiso denegado
 

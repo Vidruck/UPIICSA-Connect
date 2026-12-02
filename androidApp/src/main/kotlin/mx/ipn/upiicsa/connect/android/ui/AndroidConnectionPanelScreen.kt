@@ -82,6 +82,7 @@ fun AndroidConnectionPanelScreen(viewModel: AndroidConnectionViewModel) {
             }
         ) { padding ->
             PermissionRequestEffect(request = uiState.pendingPermissionRequest, onResult = viewModel::onPermissionsResult)
+            ProjectionRequestEffect(pending = uiState.pendingProjectionRequest, onResult = viewModel::onProjectionResult)
             Box(modifier = Modifier.fillMaxSize().padding(padding)) {
                 when (uiState.selectedTab) {
                     AndroidTab.ENLACE -> EnlaceTab(

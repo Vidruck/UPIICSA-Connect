@@ -1,11 +1,14 @@
 package mx.ipn.upiicsa.connect.android.viewmodel
 
 import android.content.Context
+import android.content.Intent
+import android.os.Build
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -21,6 +24,9 @@ import mx.ipn.upiicsa.connect.android.model.AndroidSystemClipboardRepository
 import mx.ipn.upiicsa.connect.android.model.AndroidSystemNotificationRepository
 import mx.ipn.upiicsa.connect.android.model.NotificationBridgeSource
 import mx.ipn.upiicsa.connect.android.model.DesktopLinkEvent
+import mx.ipn.upiicsa.connect.android.model.media.AndroidAudioCapture
+import mx.ipn.upiicsa.connect.android.model.media.AndroidCameraCapture
+import mx.ipn.upiicsa.connect.android.model.media.RealMediaStreamer
 import mx.ipn.upiicsa.connect.android.model.nativecore.AndroidNativeCoreLoader
 import mx.ipn.upiicsa.connect.android.model.permissions.AndroidPermissionRepository
 import mx.ipn.upiicsa.connect.android.model.permissions.AppPermission
@@ -43,6 +49,7 @@ import mx.ipn.upiicsa.connect.shared.model.PhoneNotificationItem
 import mx.ipn.upiicsa.connect.shared.model.RemoteDeviceDescriptor
 import mx.ipn.upiicsa.connect.shared.model.ThemePreference
 import mx.ipn.upiicsa.connect.shared.model.TransportType
+import mx.ipn.upiicsa.connect.shared.protocol.ChannelMessage
 import mx.ipn.upiicsa.connect.shared.util.DisplayFormatters
 
 /**
@@ -84,6 +91,7 @@ data class AndroidConnectionUiState(
     val notificationAccessGranted: Boolean = false,
     val permissionStatus: Map<AppPermission, PermissionStatus> = emptyMap(),
     val pendingPermissionRequest: PermissionRequest? = null,
+    val pendingProjectionRequest: Boolean = false,
     val statusMessage: String = "Listo para enlazar con ordenador Windows o GNU/Linux"
 ) {
     /**
@@ -111,6 +119,7 @@ class AndroidConnectionViewModel(
     private val systemClipboardRepository: AndroidSystemClipboardRepository? = null,
     private val permissionChecker: PermissionChecker = PermissionChecker { true },
     private val linkForeground: LinkForegroundController? = null,
+    private val realMedia: RealMediaStreamer? = null,
     private val clock: () -> Long = System::currentTimeMillis
 ) : ViewModel() {
 
@@ -123,6 +132,8 @@ class AndroidConnectionViewModel(
     private var frameJob: Job? = null
     private var lastClipboardFromDesktop: String? = null
     private var pendingPermissionAction: (() -> Unit)? = null
+    private var realMusicJob: Job? = null
+    private var realCameraJob: Job? = null
 
     init {
         refreshPermissions()
@@ -459,11 +470,91 @@ class AndroidConnectionViewModel(
      * Activa o desactiva Music Mode para reproducir el audio del teléfono en la tarjeta de sonido del PC.
      */
     fun toggleMusicMode(enabled: Boolean) {
-        if (enabled) {
-            withPermissions(PermissionPurpose.MUSIC_MODE) { applyMusicMode(true) }
-        } else {
-            applyMusicMode(false)
+        when {
+            enabled -> withPermissions(PermissionPurpose.MUSIC_MODE) {
+                if (usesRealMedia()) requestProjection() else applyMusicMode(true)
+            }
+            realMusicJob != null -> stopRealMusic("Music Mode detenido", notifyDesktop = true)
+            else -> applyMusicMode(false)
         }
+    }
+
+    /**
+     * Indica si los medios deben capturarse de verdad (enlace real abierto y capturas disponibles).
+     */
+    private fun usesRealMedia(): Boolean =
+        realMedia != null && _uiState.value.useRealLink && socketLinkRepository.isConnected
+
+    /**
+     * Pide a la vista el consentimiento de captura del sistema (Android 10+), necesario para el audio interno.
+     */
+    private fun requestProjection() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            _uiState.update { it.copy(statusMessage = "Music Mode real requiere Android 10 o posterior") }
+            return
+        }
+        _uiState.update { it.copy(pendingProjectionRequest = true) }
+    }
+
+    /**
+     * Recibe la respuesta del diálogo «Iniciar grabación o transmisión» y, si se aceptó, inicia la captura real.
+     */
+    fun onProjectionResult(accepted: Boolean, resultCode: Int, data: Intent?) {
+        _uiState.update { it.copy(pendingProjectionRequest = false) }
+        val media = realMedia
+        val controller = linkForeground
+        if (!accepted || data == null || media == null || controller == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            _uiState.update { state ->
+                state.copy(statusMessage = "Captura del audio del teléfono cancelada")
+                    .withLog(ActivityCategory.MEDIA, "Consentimiento de captura rechazado")
+            }
+            return
+        }
+        viewModelScope.launch {
+            val projection = controller.startProjection(resultCode, data)
+            if (projection == null) {
+                _uiState.update { it.copy(statusMessage = "Android no entregó la captura de audio; inténtalo de nuevo") }
+                return@launch
+            }
+            val config = _uiState.value.featureToggles.musicMode.copy(enabled = true, activeTrackTitle = "Audio del teléfono en la tarjeta de sonido de la PC")
+            socketLinkRepository.sendMedia(ChannelMessage.MusicModeCommand(true, (config.gainBoostFactor * 1000).toInt()))
+            _uiState.update { state ->
+                state.copy(featureToggles = state.featureToggles.copy(musicMode = config), statusMessage = "Music Mode real: el audio del teléfono suena en la PC")
+                    .withLog(ActivityCategory.MEDIA, "Music Mode real activo")
+            }
+            realMusicJob?.cancel()
+            realMusicJob = viewModelScope.launch {
+                try {
+                    media.music(projection).collect { level -> _uiState.update { it.copy(musicModePeakLevel = level) } }
+                    stopRealMusic("La captura de audio terminó", notifyDesktop = true)
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Exception) {
+                    stopRealMusic("Music Mode se detuvo: ${error.message ?: error::class.simpleName}", notifyDesktop = true)
+                }
+            }
+            refreshFrameClock()
+        }
+    }
+
+    /**
+     * Detiene la captura real de Music Mode y, si `notifyDesktop`, avisa al ordenador.
+     */
+    private fun stopRealMusic(reason: String, notifyDesktop: Boolean) {
+        realMusicJob?.cancel()
+        realMusicJob = null
+        linkForeground?.stopProjection()
+        if (notifyDesktop) {
+            viewModelScope.launch { socketLinkRepository.sendMedia(ChannelMessage.MusicModeCommand(false, 0)) }
+        }
+        _uiState.update { state ->
+            state.copy(
+                featureToggles = state.featureToggles.copy(musicMode = state.featureToggles.musicMode.copy(enabled = false, activeTrackTitle = "Sin reproducción activa")),
+                musicModePeakLevel = 0f,
+                statusMessage = reason
+            ).withLog(ActivityCategory.MEDIA, reason)
+        }
+        refreshFrameClock()
     }
 
     /**
@@ -501,11 +592,67 @@ class AndroidConnectionViewModel(
      * Habilita o deshabilita el envío de cámara y micrófono del teléfono para videollamadas en el portátil.
      */
     fun toggleCameraAndMic(enabled: Boolean, useBackCamera: Boolean) {
-        if (enabled) {
-            withPermissions(PermissionPurpose.CAMERA_MIC) { applyCameraAndMic(true, useBackCamera) }
-        } else {
-            applyCameraAndMic(false, useBackCamera)
+        when {
+            enabled -> withPermissions(PermissionPurpose.CAMERA_MIC) {
+                if (usesRealMedia()) startRealCameraMic(useBackCamera) else applyCameraAndMic(true, useBackCamera)
+            }
+            realCameraJob != null -> stopRealCameraMic("Cámara y micrófono detenidos", notifyDesktop = true)
+            else -> applyCameraAndMic(false, useBackCamera)
         }
+    }
+
+    /**
+     * Inicia (o reinicia con otra cámara) la transmisión real de cámara y micrófono hacia el ordenador.
+     */
+    private fun startRealCameraMic(useBackCamera: Boolean) {
+        val media = realMedia ?: return
+        realCameraJob?.cancel()
+        linkForeground?.setMediaCapabilities(camera = true, microphone = true)
+        viewModelScope.launch { socketLinkRepository.sendMedia(ChannelMessage.CameraMicCommand(true, true, useBackCamera)) }
+        _uiState.update { state ->
+            state.copy(
+                featureToggles = state.featureToggles.copy(
+                    remoteCameraMic = state.featureToggles.remoteCameraMic.copy(
+                        cameraEnabled = true, microphoneEnabled = true, useBackCamera = useBackCamera, resolutionLabel = "640×480 JPEG @ 15 fps"
+                    )
+                ),
+                statusMessage = "Cámara ${if (useBackCamera) "trasera" else "frontal"} y micrófono transmitiendo a la PC"
+            ).withLog(ActivityCategory.MEDIA, "Cámara y micrófono reales activos")
+        }
+        realCameraJob = viewModelScope.launch {
+            try {
+                media.cameraAndMicrophone(useBackCamera, cameraEnabled = true, microphoneEnabled = true)
+                    .collect { level -> _uiState.update { it.copy(microphoneLevel = level) } }
+                stopRealCameraMic("La cámara se cerró", notifyDesktop = true)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                stopRealCameraMic("Cámara detenida: ${error.message ?: error::class.simpleName}", notifyDesktop = true)
+            }
+        }
+        refreshFrameClock()
+    }
+
+    /**
+     * Detiene la transmisión real de cámara y micrófono y, si `notifyDesktop`, avisa al ordenador.
+     */
+    private fun stopRealCameraMic(reason: String, notifyDesktop: Boolean) {
+        realCameraJob?.cancel()
+        realCameraJob = null
+        linkForeground?.setMediaCapabilities(camera = false, microphone = false)
+        if (notifyDesktop) {
+            viewModelScope.launch { socketLinkRepository.sendMedia(ChannelMessage.CameraMicCommand(false, false, false)) }
+        }
+        _uiState.update { state ->
+            state.copy(
+                featureToggles = state.featureToggles.copy(
+                    remoteCameraMic = state.featureToggles.remoteCameraMic.copy(cameraEnabled = false, microphoneEnabled = false)
+                ),
+                microphoneLevel = 0f,
+                statusMessage = reason
+            ).withLog(ActivityCategory.MEDIA, reason)
+        }
+        refreshFrameClock()
     }
 
     /**
@@ -719,6 +866,19 @@ class AndroidConnectionViewModel(
                     state.copy(notifications = updated).withLog(ActivityCategory.NOTIFICATION, "Resolución recibida desde la PC")
                 }
             }
+            is DesktopLinkEvent.MusicModeRequested -> when {
+                !event.enabled && realMusicJob != null -> stopRealMusic("El ordenador detuvo Music Mode", notifyDesktop = false)
+                event.enabled && realMusicJob == null ->
+                    _uiState.update { it.copy(statusMessage = "El ordenador pidió Music Mode: actívalo en la pestaña Multimedia") }
+                else -> Unit
+            }
+            is DesktopLinkEvent.CameraMicRequested -> when {
+                !event.cameraEnabled && !event.microphoneEnabled && realCameraJob != null ->
+                    stopRealCameraMic("El ordenador detuvo la cámara y el micrófono", notifyDesktop = false)
+                (event.cameraEnabled || event.microphoneEnabled) && realCameraJob == null ->
+                    _uiState.update { it.copy(statusMessage = "El ordenador pidió la cámara: actívala en la pestaña Multimedia") }
+                else -> Unit
+            }
             DesktopLinkEvent.Heartbeat -> _uiState.update { state ->
                 state.copy(linkTelemetry = state.linkTelemetry.copy(framesReceived = state.linkTelemetry.framesReceived + 1))
             }
@@ -730,6 +890,9 @@ class AndroidConnectionViewModel(
                         activeTransport = null,
                         pairingPin = null,
                         linkTelemetry = LinkTelemetry(),
+                        featureToggles = LinkFeatureToggles(),
+                        musicModePeakLevel = 0f,
+                        microphoneLevel = 0f,
                         statusMessage = event.reason
                     ).withLog(ActivityCategory.CONNECTION, "Enlace real cerrado: ${event.reason}")
                 }
@@ -759,7 +922,12 @@ class AndroidConnectionViewModel(
      * Cancela todos los flujos de sesión y multimedia.
      */
     private fun stopAllStreams() {
-        (sessionJobs + listOfNotNull(musicJob, microphoneJob, frameJob)).forEach { it.cancel() }
+        (sessionJobs + listOfNotNull(musicJob, microphoneJob, frameJob, realMusicJob, realCameraJob)).forEach { it.cancel() }
+        if (realMusicJob != null) {
+            linkForeground?.stopProjection()
+        }
+        realMusicJob = null
+        realCameraJob = null
         sessionJobs = emptyList()
         musicJob = null
         microphoneJob = null
@@ -779,16 +947,18 @@ class AndroidConnectionViewModel(
          */
         fun createDefault(context: Context? = null): AndroidConnectionViewModel {
             val rustCore = AndroidNativeCoreLoader.loadOrDummy()
+            val socketLink = AndroidSocketLinkRepository(rustCore)
             return AndroidConnectionViewModel(
                 deviceRepository = AndroidDeviceRepository(rustCore),
                 notificationRepository = AndroidNotificationBridgeRepository(),
                 mediaStreamRepository = AndroidMediaStreamRepository(rustCore),
                 pairingRepository = AndroidPairingRepository(rustCore),
-                socketLinkRepository = AndroidSocketLinkRepository(rustCore),
+                socketLinkRepository = socketLink,
                 systemNotificationRepository = context?.let { AndroidSystemNotificationRepository(it) },
                 systemClipboardRepository = context?.let { AndroidSystemClipboardRepository(it) },
                 permissionChecker = context?.let { AndroidPermissionRepository(it) } ?: PermissionChecker { true },
-                linkForeground = context?.let { AndroidLinkForegroundRepository(it) }
+                linkForeground = context?.let { AndroidLinkForegroundRepository(it) },
+                realMedia = context?.let { RealMediaStreamer(socketLink, AndroidAudioCapture(), AndroidCameraCapture(it)) }
             )
         }
 

@@ -109,7 +109,7 @@ Cada capacidad del sistema operativo define un **Puerto de Salida (`Outbound Por
 | `OsNotificationOutboundPort` | `LinuxFreedesktopNotificationAdapter` (`gdbus` → `org.freedesktop.Notifications`) | `WindowsWinRtNotificationAdapter` (toast WinRT con PowerShell `-EncodedCommand`) | Mostrar notificaciones del teléfono en el escritorio, retirarlas al resolverlas desde la PC y entregar como `Flow` los botones pulsados en ellas (`systemActions`; en GNU/Linux con `gdbus monitor` vía `ProcessLineStreamer`). |
 | `OsClipboardOutboundPort` | `LinuxClipboardAdapter` (`wl-clipboard`, `xclip`, `xsel` o AWT) | `WindowsWin32ClipboardAdapter` (`Win32ClipboardApi`: `user32.dll`/`kernel32.dll` vía JNA) | Leer y escribir texto en el portapapeles del sistema operativo anfitrión. |
 | `OsVirtualDisplayOutboundPort` | `LinuxVirtualDisplayAdapter` | `WindowsIddCxDisplayAdapter` | Crear, redimensionar y capturar frames del monitor virtual secundario enviado a Android. |
-| `OsVirtualCameraMicOutboundPort` | `LinuxV4l2CameraMicAdapter` | `WindowsDirectShowCameraMicAdapter` | Inyectar video y audio provenientes de la cámara/micrófono del móvil en dispositivos virtuales. |
+| `OsVirtualCameraMicOutboundPort` | `LinuxV4l2CameraMicAdapter` (`ffmpeg` → `v4l2loopback`; `pactl` + `pacat` → micrófono virtual) | `WindowsDirectShowCameraMicAdapter` (simulado) | Inyectar video y audio provenientes de la cámara/micrófono del móvil en dispositivos virtuales. |
 | `OsAudioSinkOutboundPort` | `LinuxPipeWireAudioSinkAdapter` (prefiere el dispositivo ALSA `default` que enruta por PipeWire) | `WindowsWasapiAudioSinkAdapter` (dispositivo predeterminado) | Reproducir en la tarjeta de sonido del PC el flujo de audio de *Music Mode*. |
 | `DeviceTransportOutboundPort` | `MultiChannelTransportAdapter` (simulado) / `TcpLinkTransportAdapter` (real) | `MultiChannelTransportAdapter` (simulado) / `TcpLinkTransportAdapter` (real) | Negociar el enlace priorizando **Cable USB (1ª opción)** y serializar cada carga útil como `UpiicsaFrame`. |
 | `PhoneEventStreamOutboundPort` | `DummyPhoneEventStreamAdapter` (simulado) / `SocketPhoneEventStreamAdapter` (real) | `DummyPhoneEventStreamAdapter` (simulado) / `SocketPhoneEventStreamAdapter` (real) | Entregar como `Flow` los eventos del teléfono (notificaciones, portapapeles, PCM, micrófono, cámara, vsync y latidos). |
@@ -139,6 +139,7 @@ Las reglas anteriores se verifican automáticamente con `ArchitectureRulesTest` 
    - `AndroidSystemClipboardRepository`: `ClipboardManager` real (escritura del texto de la PC y escucha de copias mientras la app está en primer plano).
    - `AndroidMediaStreamRepository`: Music Mode (cada bloque PCM pasa por el DSP del core), micrófono, cámara y receptor de monitor secundario.
    - `permissions/AppPermissions.kt` *(IA-014)*: `AppPermission`, `PermissionPurpose`, `PermissionRules` (puras, probadas en la JVM) y `AndroidPermissionRepository` (`checkSelfPermission`).
+   - `media/` *(IA-014)*: `AndroidAudioCapture` (micrófono y audio interno con `AudioPlaybackCaptureConfiguration`), `AndroidCameraCapture` (Camera2 → JPEG), `YuvConversion` (pura, probada en la JVM), `MediaProjectionHolder` y `RealMediaStreamer`, que envía `AudioPcmChunk`/`VideoFrame` por el enlace y emite niveles para los medidores.
    - `service/LinkForegroundService` *(IA-014)*: servicio en primer plano `connectedDevice` con la notificación de estado; `AndroidLinkForegroundRepository` lo controla y `LinkServiceBridge` reenvía «Desconectar» al ViewModel sin acoplarlos.
    - `AndroidSocketLinkRepository`: enlace real con el ordenador (`127.0.0.1:47800` vía `adb reverse`) sobre `FrameSocketChannel`; devuelve los latidos como eco, traduce mensajes a `DesktopLinkEvent` y espeja notificaciones y portapapeles.
    - `nativecore/JniRustCoreBridge`: implementación de `RustCoreBridgeContract` sobre `libupiicsa_core_rs.so` (métodos `external` enlazados con `core-rust/src/jni_bridge.rs`, que delega en las mismas funciones de `ffi_bridge.rs`). `AndroidNativeCoreLoader.loadOrDummy()` la carga con `System.loadLibrary` y recurre a `DummyRustCoreBridge` si el APK no incluye el binario (compilaciones debug sin NDK). La fábrica del ViewModel inyecta el resultado en los repositorios, por lo que ViewModel y vistas siguen dependiendo solo del contrato.
@@ -197,9 +198,11 @@ Primer byte = etiqueta; textos UTF-8 con prefijo `u16`; booleanos estrictos 0/1;
 | `0x10` / `0x11` / `0x12` | Respuesta, Marcar leída, Descartar notificación | 1 |
 | `0x13` | Notificación publicada en el teléfono (id, app, paquete, remitente, cuerpo, admite respuesta) | 1 |
 | `0x20` | Texto de portapapeles + origen | 2 |
-| `0x30` | Cámara / micrófono / cámara trasera | 4 |
-| `0x40` | Music Mode + ganancia en milésimas | 5 |
-| `0x50` | Saludo de enlace (dirección, nombre, PIN, versión de protocolo `u16`; actual: 1) | 6 |
+| `0x30` | Cámara / micrófono / cámara trasera (orden en ambos sentidos) | 4 |
+| `0x31` | Cuadro de cámara: secuencia `u32`, ancho y alto `u16`, JPEG con prefijo `u32` *(v2)* | 4 |
+| `0x40` | Music Mode + ganancia en milésimas (orden en ambos sentidos) | 5 |
+| `0x41` | Bloque PCM 16 bits LE: flujo (1 Music Mode → canal 5, 2 micrófono → canal 4), secuencia `u32`, frecuencia `u32`, canales `u8` (1–2), muestras con prefijo `u32` (máx. 4 MiB) *(v2)* | 5 / 4 |
+| `0x50` | Saludo de enlace (dirección, nombre, PIN, versión de protocolo `u16`; actual: **2**) | 6 |
 | `0x60` | Latido con marca de tiempo | 6 |
 
 ### 5.3 Enlace TCP (`shared/src/jvmCommonMain/.../link/FrameSocketChannel.kt`)
@@ -265,6 +268,9 @@ UPIICSA-Connect/
 │       │   │   ├── viewmodel/          ViewModel: estado único StateFlow + eventos de UI
 │       │   │   └── model/              Model: repositorios y fuentes de datos
 │       │   │       ├── notifications/  NotificationListenerService + hub del proceso
+│       │   │       ├── media/          Captura real de audio y cámara y envío al ordenador (IA-014)
+│       │   │       ├── permissions/    Permisos en tiempo de ejecución: reglas y verificación (IA-014)
+│       │   │       ├── service/        Servicio en primer plano y notificación de estado (IA-014)
 │       │   │       └── nativecore/     Puente JNI hacia el core Rust
 │       │   └── res/                    Recursos (strings, colores, temas día/noche, íconos adaptables)
 │       └── test/                       Pruebas JVM (repositorios y ViewModel sin emulador)

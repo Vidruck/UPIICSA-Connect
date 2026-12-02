@@ -93,12 +93,16 @@ Regla general: **el hilo principal solo dibuja y actualiza estado**. Toda E/S (s
 | Estado de la UI | `MutableStateFlow.update { copy(…) }` | Atómico (CAS), seguro desde cualquier hilo. |
 | Notificaciones nuevas | `MutableSharedFlow(extraBufferCapacity = 64)` en `NotificationListenerHub` con `tryEmit` | El servicio emite desde el hilo principal sin suspender; el búfer absorbe ráfagas. |
 | Cambios del portapapeles | `callbackFlow` + `awaitClose` (quita el *listener* al cancelar) | Principal (callback del sistema). |
+| Micrófono y audio interno *(IA-014)* | `AudioRecord.read` bloqueante en `flow { }.flowOn(Dispatchers.IO)`, bloques de 20 ms; `stop()/release()` en `finally` al cancelar | Grupo de E/S. |
+| Cámara *(IA-014)* | Camera2 con `HandlerThread` «upiicsa-camara»; `ImageReader` entrega cuadros, se limita a 15 fps y se comprime a JPEG en ese hilo; `callbackFlow` + `awaitClose` cierra sesión, cámara y hilo | Hilo propio de la cámara. |
+| Envío de medios *(IA-014)* | `RealMediaStreamer` (`channelFlow`): cámara y micrófono en corrutinas paralelas que comparten el `Mutex` de escritura del socket | E/S. |
 | Simuladores (telemetría, niveles, cuadros) | `flow { while (true) { emit(); delay(…) } }` | Suspensión sin bloquear hilos. |
 | Core nativo (DSP, CRC32, tramas) | Llamadas JNI síncronas y cortas | Hilo que llama (E/S para tramas). |
 
 ### Escritorio (referencia)
 - `DesktopConnectionService` serializa las mutaciones del agregado con un `Mutex` y publica `StateFlow`.
 - `JavaSoundPcmWriter` reproduce audio en **un hilo propio** con **cola acotada** que descarta bloques atrasados para no frenar el enlace.
+- La cámara y el micrófono virtuales de GNU/Linux escriben en `ffmpeg`/`pacat` mediante `SystemProcessPipeLauncher`: **un hilo escritor por proceso** con cola acotada de 8 bloques que descarta lo atrasado, de modo que un proceso lento nunca bloquea el flujo de eventos del teléfono *(IA-014)*.
 - La vigilancia del portapapeles corre cada 1 s en una corrutina; los procesos externos (`adb`, `gdbus`, `wl-copy`, PowerShell) se ejecutan con `ProcessRunner`, sin shell y con tiempo límite.
 - `Dispatchers.Main` del escritorio lo provee `kotlinx-coroutines-swing` (hilo de eventos de AWT).
 

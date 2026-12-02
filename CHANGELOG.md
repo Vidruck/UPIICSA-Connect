@@ -20,6 +20,9 @@ Todas las versiones se publican en la sección *Releases* del repositorio. Las v
 - GNU/Linux: las notificaciones del teléfono en el escritorio incluyen botones **Marcar como leída** y **Descartar** (y **Responder** en línea en KDE Plasma); la acción se aplica en el teléfono.
 - Android: notificación de estado persistente mientras el enlace real está abierto (nombre del ordenador, PIN y botón **Desconectar**); el enlace sigue activo con la app en segundo plano.
 - Android: la cámara, el micrófono y Music Mode piden permiso al activarse; si se niega se explica para qué se usa y se ofrece reintentar o abrir los ajustes de la app. El permiso de notificaciones (Android 13+) es opcional. Aún sin probar en un dispositivo físico.
+- Protocolo v2: audio PCM y cuadros de cámara viajan por el enlace (**ambas apps deben actualizarse**; una versión distinta se desconecta con aviso).
+- Android (enlace real): Music Mode captura el audio de las apps del teléfono (Android 10+, tras aceptar «Iniciar grabación»), y la cámara frontal/trasera y el micrófono se transmiten a la PC. Aún sin probar en un dispositivo físico.
+- GNU/Linux: la cámara del teléfono aparece como webcam en `v4l2loopback` (requiere `ffmpeg` y `sudo modprobe v4l2loopback`) y su micrófono como «Microfono-UPIICSA-Connect» (requiere `pactl` y `pacat`).
 - Documentación técnica por tema en `docs/` con índice (`docs/README.md`), capturas comentadas, diagramas de navegación, componentes y ER, y auditoría del código generado con IA.
 - Accesibilidad: los interruptores se anuncian con su título y descripción y toda la fila es táctil; el PIN se lee dígito por dígito; los medidores informan su porcentaje; el mensaje de estado de Android se anuncia al cambiar.
 
