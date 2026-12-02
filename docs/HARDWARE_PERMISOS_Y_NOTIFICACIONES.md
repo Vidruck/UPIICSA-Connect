@@ -64,8 +64,8 @@ Android solo permite leer el portapapeles a la app en primer plano. La app lo re
 | Tipo | Dónde | Implementación |
 | :--- | :--- | :--- |
 | **Push remotas** | — | **No aplica**: no hay servidor (ver [`DATOS_PERSISTENCIA_Y_SINCRONIZACION.md`](DATOS_PERSISTENCIA_Y_SINCRONIZACION.md) §4). |
-| **Notificaciones locales en el ordenador** | GNU/Linux | `org.freedesktop.Notifications` por D-Bus con `gdbus`; la notificación se reemplaza si llega de nuevo y se retira al resolverla. |
-| | Windows | Toasts `Windows.UI.Notifications` mediante PowerShell (`-EncodedCommand`). |
+| **Notificaciones locales en el ordenador** | GNU/Linux | `org.freedesktop.Notifications` por D-Bus con `gdbus`; la notificación se reemplaza si llega de nuevo y se retira al resolverla. Incluye botones **Marcar como leída**, **Descartar** y, en KDE Plasma, **Responder** en línea; `gdbus monitor` recibe la pulsación y el servicio la envía al teléfono. |
+| | Windows | Toasts `Windows.UI.Notifications` mediante PowerShell (`-EncodedCommand`); los botones de acción quedan pendientes. |
 | **Mensaje de estado en la UI (Android)** | Encabezado | `statusMessage` del ViewModel («Enlazado a … vía Cable USB», errores de conexión, cierre del enlace con motivo); región viva para TalkBack. |
 | Insignia | Barra inferior | Número de avisos pendientes en la pestaña Avisos. |
 | Estado del enlace | Encabezado | `ConnectionStatusBadge` (Desconectado / Buscando / Emparejando / Conectado / Error). |

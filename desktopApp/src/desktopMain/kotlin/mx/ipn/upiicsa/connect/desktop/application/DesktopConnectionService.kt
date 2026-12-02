@@ -436,6 +436,23 @@ class DesktopConnectionService(
     }
 
     /**
+     * Aplica las resoluciones elegidas en la notificación del sistema solo si la notificación sigue pendiente en la sesión.
+     */
+    override suspend fun runNotificationActionLoop() {
+        notificationPort.systemActions().collect { action ->
+            val targetId = when (action) {
+                is NotificationResolutionAction.QuickReply -> action.notificationId
+                is NotificationResolutionAction.MarkAsRead -> action.notificationId
+                is NotificationResolutionAction.Dismiss -> action.notificationId
+            }
+            val pending = aggregate.snapshot().notifications.any { it.notificationId == targetId && !it.isResolved }
+            if (pending) {
+                resolveNotification(action)
+            }
+        }
+    }
+
+    /**
      * Codifica un mensaje de protocolo, lo envía por su canal lógico y contabiliza la trama si el transporte la acepta.
      */
     private suspend fun sendMessage(message: ChannelMessage) {

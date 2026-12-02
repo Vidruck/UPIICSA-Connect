@@ -13,11 +13,11 @@ Este documento controla el avance real del proyecto **UPIICSA-Connect**, detalla
 | **Fase 1** | Cimientos, Gobernanza, Arquitectura Base, Tema UPIICSA y Contratos | **Completada** | **100%** |
 | **Fase 2** | Core Nativo Rust (Transporte Priorizado, Framing CRC32, Protocolo y DSP *Music Mode*) | **En Progreso (Core 0.3.0; binding JNA en escritorio y JNI en Android empaquetados en los instaladores; códecs Opus/H.264 pendientes)** | **90%** |
 | **Fase 3** | Conectividad Real USB (AOAv2/ADB) y Fallback Inalámbrico (Wi-Fi/Bluetooth) | **En Progreso (Enlace real TCP por cable USB con `adb reverse`, reensamblado y latidos en escritorio y Android, probado E2E en bucle local; saludo con versión de protocolo; Wi-Fi/mTLS, Bluetooth y AOAv2 pendientes)** | **65%** |
-| **Fase 4** | Resolución de Notificaciones y Portapapeles Bidireccional | **En Progreso (Portapapeles y notificaciones reales en GNU/Linux, Windows y Android con el enlace real; en Android, compilado y probado en la JVM pero sin probar en un dispositivo; botones de acción en la notificación del sistema del escritorio pendientes)** | **75%** |
+| **Fase 4** | Resolución de Notificaciones y Portapapeles Bidireccional | **En Progreso (Portapapeles y notificaciones reales en GNU/Linux, Windows y Android con el enlace real; botones de acción en las notificaciones de GNU/Linux; en Android, compilado y probado en la JVM pero sin probar en un dispositivo; botones en los toasts de Windows pendientes)** | **82%** |
 | **Fase 5** | Music Mode y Cámara/Micrófono Virtual para Videollamadas | **En Progreso (Cadena PCM -> DSP -> tarjeta de sonido real de la PC con Java Sound; captura en Android y cámara/micrófono virtuales pendientes)** | **50%** |
 | **Fase 6** | Monitor Secundario (Tablet/Android), Pruebas Integrales E2E y Empaquetado | **En Progreso (CI en GNU/Linux, Windows y Android; liberación automatizada `.deb`/`.AppImage`/`.msi`/portables/APK firmado; drivers de pantalla y E2E con dispositivos pendientes)** | **45%** |
 
-**Avance Global (promedio simple de las 6 fases):** **71%** (antes 69%).
+**Avance Global (promedio simple de las 6 fases):** **72%** (antes 71%).
 
 ---
 
@@ -70,7 +70,7 @@ Este documento controla el avance real del proyecto **UPIICSA-Connect**, detalla
 - [ ] Conmutación entre medios con `LinkSupervisor` (requiere los transportes Wi-Fi/Bluetooth).
 - [x] *(IA-010)* Versión de protocolo en `HandshakeHello` (`PROTOCOL_VERSION = 1` en Rust y Kotlin, vector binario compartido): si el otro extremo usa otra versión, el escritorio y Android cierran el enlace con un motivo legible.
 
-### Fase 4: Notificaciones Resolvibles y Portapapeles — **75% Completada**
+### Fase 4: Notificaciones Resolvibles y Portapapeles — **82% Completada**
 - [x] Modelos `PhoneNotificationItem` y `NotificationResolutionAction` (Responder en línea, Marcar como leído, Descartar).
 - [x] Casos de uso en `DesktopConnectionService` y bandeja interactiva en el panel de escritorio.
 - [x] Repositorio `AndroidNotificationBridgeRepository` y ViewModel `AndroidConnectionViewModel`.
@@ -80,7 +80,8 @@ Este documento controla el avance real del proyecto **UPIICSA-Connect**, detalla
 - [x] *(IA-006)* Pantallas dedicadas de Avisos y Portapapeles (historial por origen) en escritorio y Android.
 - [x] *(IA-008)* Mensaje de protocolo `NotificationPosted` (`0x13`, canal 1) en Rust y Kotlin con vector binario compartido: las notificaciones del teléfono, las respuestas y el portapapeles viajan por el enlace real.
 - [x] *(IA-009)* Publicación real en el escritorio: `org.freedesktop.Notifications` por D-Bus con `gdbus` (GNU/Linux) y toasts `Windows.UI.Notifications` con PowerShell (Windows); la notificación se reemplaza si llega de nuevo y se retira al resolverla desde la PC. El contenido del teléfono viaja escapado y sin shell.
-- [ ] Botones de acción (Responder / Marcar como leído / Descartar) dentro de la notificación del sistema (señal `ActionInvoked` de D-Bus y activación de toasts).
+- [x] *(IA-014)* GNU/Linux: botones **Marcar como leída** y **Descartar** (y **Responder** en línea en KDE Plasma, extensión `inline-reply`) dentro de la notificación del sistema; `gdbus monitor` escucha `ActionInvoked`/`NotificationReplied` y el servicio aplica la resolución solo si la notificación sigue pendiente.
+- [ ] Windows: botones de acción en los toasts (requiere activador COM o proceso residente que reciba el evento `Activated`).
 - [x] *(IA-010)* `UpiicsaNotificationListenerService` (Android): captura con filtros (app propia, persistentes, resúmenes de grupo), respuesta en línea con `RemoteInput` (incluidas acciones `WearableExtender`), «marcar como leída» semántica (Android 9+) y descarte; tarjeta para conceder el acceso a notificaciones. **Compilado, con lint y pruebas JVM; sin probar en dispositivo.**
 - [x] *(IA-009)* Portapapeles real del escritorio: `wl-clipboard` (Wayland), `xclip`/`xsel` (X11) o AWT como respaldo en GNU/Linux; `user32.dll` vía JNA en Windows. Vigilancia cada 1 s que envía al teléfono lo copiado en la PC durante la sesión (sin reenviar lo copiado antes de conectar ni lo recibido del teléfono).
 - [x] *(IA-010)* `ClipboardManager` real en Android con el enlace real: el texto de la PC se copia al teléfono y lo copiado en el teléfono (con la app en primer plano, límite de Android 10+) se envía a la PC sin eco. **Sin probar en dispositivo.**

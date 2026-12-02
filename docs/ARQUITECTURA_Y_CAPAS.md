@@ -106,7 +106,7 @@ Cada capacidad del sistema operativo define un **Puerto de Salida (`Outbound Por
 
 | Puerto de Salida (`ports/outbound/OsAndTransportPorts.kt`) | Adaptador GNU/Linux (`adapters/os/linux/`) | Adaptador Windows (`adapters/os/windows/`) | Responsabilidad Única |
 | :--- | :--- | :--- | :--- |
-| `OsNotificationOutboundPort` | `LinuxFreedesktopNotificationAdapter` (`gdbus` → `org.freedesktop.Notifications`) | `WindowsWinRtNotificationAdapter` (toast WinRT con PowerShell `-EncodedCommand`) | Mostrar notificaciones del teléfono en el escritorio y retirarlas al resolverlas desde la PC. |
+| `OsNotificationOutboundPort` | `LinuxFreedesktopNotificationAdapter` (`gdbus` → `org.freedesktop.Notifications`) | `WindowsWinRtNotificationAdapter` (toast WinRT con PowerShell `-EncodedCommand`) | Mostrar notificaciones del teléfono en el escritorio, retirarlas al resolverlas desde la PC y entregar como `Flow` los botones pulsados en ellas (`systemActions`; en GNU/Linux con `gdbus monitor` vía `ProcessLineStreamer`). |
 | `OsClipboardOutboundPort` | `LinuxClipboardAdapter` (`wl-clipboard`, `xclip`, `xsel` o AWT) | `WindowsWin32ClipboardAdapter` (`Win32ClipboardApi`: `user32.dll`/`kernel32.dll` vía JNA) | Leer y escribir texto en el portapapeles del sistema operativo anfitrión. |
 | `OsVirtualDisplayOutboundPort` | `LinuxVirtualDisplayAdapter` | `WindowsIddCxDisplayAdapter` | Crear, redimensionar y capturar frames del monitor virtual secundario enviado a Android. |
 | `OsVirtualCameraMicOutboundPort` | `LinuxV4l2CameraMicAdapter` | `WindowsDirectShowCameraMicAdapter` | Inyectar video y audio provenientes de la cámara/micrófono del móvil en dispositivos virtuales. |

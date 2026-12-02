@@ -1,7 +1,11 @@
 package mx.ipn.upiicsa.connect.desktop.adapters
 
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
 import mx.ipn.upiicsa.connect.desktop.adapters.os.linux.FreedesktopNotifyCommands
+import mx.ipn.upiicsa.connect.desktop.adapters.os.linux.FreedesktopSignal
+import mx.ipn.upiicsa.connect.desktop.adapters.os.linux.FreedesktopSignalParser
 import mx.ipn.upiicsa.connect.desktop.adapters.os.linux.LinuxFreedesktopNotificationAdapter
 import mx.ipn.upiicsa.connect.desktop.adapters.os.windows.WindowsToastScripts
 import mx.ipn.upiicsa.connect.desktop.adapters.process.ExecutableLocator
@@ -15,6 +19,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
@@ -128,6 +133,66 @@ class NotificationAdaptersTest {
         val desktopId = assertNotNull(FreedesktopNotifyCommands.parseNotifyReply(notify.stdout))
         val close = assertNotNull(runner.run(FreedesktopNotifyCommands.close(desktopId), null, 5_000))
         assertEquals(0, close.exitCode, close.stderr)
+    }
+
+    /**
+     * Verifica los botones de resolución y la pista de respuesta en línea de KDE en el comando `Notify`.
+     */
+    @Test
+    fun comandoNotifyConAcciones() {
+        val actions = FreedesktopNotifyCommands.resolutionActions(supportsInlineReply = true)
+        val command = FreedesktopNotifyCommands.notify("a", "b", 0, 8_000, actions)
+        assertEquals(17, command.size)
+        assertEquals("['inline-reply', 'Responder', 'upiicsa-leida', 'Marcar como leída', 'upiicsa-descartar', 'Descartar']", command[14])
+        assertTrue(command[15].startsWith("@a{sv} {'x-kde-reply-placeholder-text'"))
+        assertEquals(2, FreedesktopNotifyCommands.resolutionActions(supportsInlineReply = false).size)
+    }
+
+    /**
+     * Verifica la interpretación de las señales impresas por `gdbus monitor`, incluidas comillas y escapes.
+     */
+    @Test
+    fun interpretaSenalesDeGdbusMonitor() {
+        val prefix = "/org/freedesktop/Notifications: org.freedesktop.Notifications."
+        assertEquals(
+            FreedesktopSignal.ActionInvoked(31, "upiicsa-leida"),
+            FreedesktopSignalParser.parseSignal("${prefix}ActionInvoked (uint32 31, 'upiicsa-leida')")
+        )
+        assertEquals(
+            FreedesktopSignal.Replied(31, "Ana's \"ok\"\nlisto"),
+            FreedesktopSignalParser.parseSignal("${prefix}NotificationReplied (uint32 31, \"Ana's \\\"ok\\\"\\nlisto\")")
+        )
+        assertNull(FreedesktopSignalParser.parseSignal("${prefix}NotificationClosed (uint32 31, uint32 2)"))
+    }
+
+    /**
+     * Verifica que los botones pulsados se traduzcan a resoluciones solo para notificaciones publicadas por la app.
+     */
+    @Test
+    fun linuxTraduceBotonesAResoluciones() = runBlocking {
+        val prefix = "/org/freedesktop/Notifications: org.freedesktop.Notifications."
+        val runner = RecordingProcessRunner { ProcessResult(0, "(uint32 31,)\n", "") }
+        val lines = listOf(
+            "${prefix}ActionInvoked (uint32 31, 'upiicsa-leida')",
+            "${prefix}ActionInvoked (uint32 99, 'upiicsa-descartar')",
+            "${prefix}ActionInvoked (uint32 31, 'default')",
+            "${prefix}NotificationReplied (uint32 31, 'Voy')",
+            "${prefix}ActionInvoked (uint32 31, 'upiicsa-descartar')"
+        )
+        val adapter = LinuxFreedesktopNotificationAdapter(runner) { command ->
+            assertEquals(FreedesktopNotifyCommands.monitor(), command)
+            flowOf(*lines.toTypedArray())
+        }
+        adapter.publishPhoneNotification(NOTIFICACION)
+
+        assertEquals(
+            listOf(
+                NotificationResolutionAction.MarkAsRead("n-1"),
+                NotificationResolutionAction.QuickReply("n-1", "Voy"),
+                NotificationResolutionAction.Dismiss("n-1")
+            ),
+            adapter.systemActions().toList()
+        )
     }
 
     private companion object {

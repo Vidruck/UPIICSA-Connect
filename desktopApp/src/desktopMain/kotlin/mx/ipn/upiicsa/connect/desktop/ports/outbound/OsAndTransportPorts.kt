@@ -1,6 +1,7 @@
 package mx.ipn.upiicsa.connect.desktop.ports.outbound
 
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
 import mx.ipn.upiicsa.connect.desktop.domain.PhoneEvent
 import mx.ipn.upiicsa.connect.shared.model.ConnectionDirection
 import mx.ipn.upiicsa.connect.shared.model.NotificationResolutionAction
@@ -54,6 +55,11 @@ interface OsNotificationOutboundPort {
      * Notifica al adaptador del sistema operativo la resolución aplicada por el usuario desde la PC.
      */
     suspend fun dispatchResolutionFeedback(action: NotificationResolutionAction)
+
+    /**
+     * Resoluciones elegidas por el usuario con los botones de la notificación del sistema (vacío si el S.O. no los admite).
+     */
+    fun systemActions(): Flow<NotificationResolutionAction> = emptyFlow()
 }
 
 /**
