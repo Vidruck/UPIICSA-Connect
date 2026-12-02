@@ -1,6 +1,6 @@
 # Historial de Commits — UPIICSA-Connect
 
-Historial generado automáticamente con `scripts/generar-historial-commits.sh` desde la rama `docs/documentacion-tecnica`.
+Historial generado automáticamente con `scripts/generar-historial-commits.sh` desde la rama `feat/emparejamiento-seguro`.
 Equivale al historial de *Version Control → Log* de Android Studio. Las fusiones (`Fusionar …`) corresponden a
 Pull Requests hacia `dev`; el alcance del mensaje (`feat(android)`, `docs`, etc.) indica el módulo afectado.
 
@@ -10,18 +10,18 @@ Pull Requests hacia `dev`; el alcance del mensaje (`feat(android)`, `docs`, etc.
 
 | Dato | Valor |
 | :--- | :--- |
-| Commits totales | 37 |
+| Commits totales | 45 |
 | Fusiones (Pull Requests) | 6 |
 | Primer commit | 2026-11-18 |
-| Último commit | 2026-11-24 |
+| Último commit | 2026-12-02 |
 | Etiquetas | v0.1.0-alpha |
 
 ## Commits por tipo
 
 | Tipo | Cantidad |
 | :--- | ---: |
-| `feat` | 18 |
-| `docs` | 7 |
+| `feat` | 24 |
+| `docs` | 9 |
 | `merge` | 6 |
 | `ci` | 3 |
 | `chore` | 3 |
@@ -67,3 +67,11 @@ Pull Requests hacia `dev`; el alcance del mensaje (`feat(android)`, `docs`, etc.
 | 35 | 2026-11-24 | `5490fe4` |  | Fusionar feat/ajustes-modo-enlace en dev y unificar bitácora |
 | 36 | 2026-11-24 | `4476e29` |  | chore: agregar aviso temporal de sincronización para Claude (borrar tras leer) |
 | 37 | 2026-11-24 | `e6cea13` |  | chore: eliminar el aviso temporal de sincronización y registrar la intervención IA-013 |
+| 38 | 2026-12-02 | `440ce7e` |  | feat(ui): mejorar accesibilidad de interruptores, PIN, medidores y mensaje de estado |
+| 39 | 2026-12-02 | `28c8bb2` |  | docs: documentar plataforma, ciclo de vida, navegación, accesibilidad, permisos, datos, seguridad y auditoría IA |
+| 40 | 2026-12-02 | `819b8e1` |  | feat(desktop): botones de resolución en las notificaciones de GNU/Linux |
+| 41 | 2026-12-02 | `afcb8aa` |  | feat(android): servicio en primer plano con notificación de estado y permisos en tiempo de ejecución |
+| 42 | 2026-12-02 | `e5930f4` |  | feat(protocolo): mensajes de audio PCM y cuadros de cámara (v2) y dispositivos virtuales reales en GNU/Linux |
+| 43 | 2026-12-02 | `090d102` |  | feat(android): captura real de audio interno, micrófono y cámara hacia el ordenador |
+| 44 | 2026-12-02 | `7cb67a8` |  | feat(seguridad): emparejamiento ECDH P-256 con compromiso y código SAS de 6 dígitos |
+| 45 | 2026-12-02 | `1cd6638` |  | docs: registrar la intervención IA-014 completa y actualizar el plan de fases al 78% |
