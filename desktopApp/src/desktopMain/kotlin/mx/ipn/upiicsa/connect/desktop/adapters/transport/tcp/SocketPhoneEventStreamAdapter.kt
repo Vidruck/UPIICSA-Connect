@@ -5,6 +5,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import mx.ipn.upiicsa.connect.desktop.adapters.audio.OpusDecoderFactory
+import mx.ipn.upiicsa.connect.desktop.adapters.audio.OpusPacketDecoder
 import mx.ipn.upiicsa.connect.desktop.domain.PhoneEvent
 import mx.ipn.upiicsa.connect.desktop.ports.outbound.PhoneEventStreamOutboundPort
 import mx.ipn.upiicsa.connect.shared.link.DesktopPairing
@@ -32,7 +34,9 @@ class SocketPhoneEventStreamAdapter(
     private val session: TcpLinkSession,
     private val clock: () -> Long = System::currentTimeMillis,
     private val heartbeatIntervalMs: Long = UpiicsaLinkDefaults.HEARTBEAT_INTERVAL_MS,
-    private val heartbeatTimeoutMs: Long = UpiicsaLinkDefaults.HEARTBEAT_TIMEOUT_MS
+    private val heartbeatTimeoutMs: Long = UpiicsaLinkDefaults.HEARTBEAT_TIMEOUT_MS,
+    private val opusDecoders: OpusDecoderFactory? = null,
+    private val h264Supported: () -> Boolean = { false }
 ) : PhoneEventStreamOutboundPort {
 
     /**
@@ -46,6 +50,12 @@ class SocketPhoneEventStreamAdapter(
             return@channelFlow
         }
         val pairing = DesktopPairing()
+        val decoders = mutableMapOf<AudioStreamKind, OpusPacketDecoder?>()
+        try {
+            link.send(ChannelMessage.CodecSupport(h264 = h264Supported(), opus = opusDecoders != null))
+        } catch (error: IOException) {
+            link.close()
+        }
         val lastInbound = AtomicLong(clock())
         val closeReason = AtomicReference("El teléfono cerró la conexión")
         val heartbeats = launch {
@@ -97,11 +107,15 @@ class SocketPhoneEventStreamAdapter(
                 if (message.confirmed && link.isEncrypted) {
                     send(PhoneEvent.PhoneConfirmedPairing)
                 }
+            } else if (message is ChannelMessage.EncodedAudioChunk) {
+                val decoder = decoders.getOrPut(message.stream) { opusDecoders?.create(message.sampleRateHz, message.channels) }
+                decoder?.decode(message.data)?.let { samples -> send(pcmEvent(message.stream, message.sequence, samples)) }
             } else {
                 toPhoneEvent(message)?.let { send(it) }
             }
         }
         heartbeats.cancel()
+        decoders.values.forEach { it?.close() }
         session.closeChannel()
         send(PhoneEvent.LinkClosed(closeReason.get()))
     }
@@ -131,20 +145,25 @@ class SocketPhoneEventStreamAdapter(
                 null
             }
         }
-        is ChannelMessage.AudioPcmChunk -> {
-            val samples = PcmConversions.littleEndianToShorts(message.pcm)
-            if (message.stream == AudioStreamKind.MUSIC_MODE) {
-                PhoneEvent.MusicPcmBlock(message.sequence, samples, PHONE_AUDIO_TITLE)
-            } else {
-                PhoneEvent.MicrophonePcmBlock(samples, PcmConversions.peakLevel(samples))
-            }
-        }
+        is ChannelMessage.AudioPcmChunk -> pcmEvent(message.stream, message.sequence, PcmConversions.littleEndianToShorts(message.pcm))
         is ChannelMessage.VideoFrame -> PhoneEvent.CameraFrame(message.sequence, message.jpeg)
+        is ChannelMessage.EncodedVideoFrame ->
+            PhoneEvent.CameraH264Frame(message.sequence, message.data, message.keyFrame, message.rotationDegrees)
         is ChannelMessage.MusicModeCommand -> PhoneEvent.PhoneMusicModeChanged(message.enabled)
         is ChannelMessage.CameraMicCommand ->
             PhoneEvent.PhoneCameraMicChanged(message.cameraEnabled, message.microphoneEnabled, message.useBackCamera)
         else -> null
     }
+
+    /**
+     * Evento de audio según el flujo (Music Mode o micrófono).
+     */
+    private fun pcmEvent(stream: AudioStreamKind, sequence: Long, samples: ShortArray): PhoneEvent =
+        if (stream == AudioStreamKind.MUSIC_MODE) {
+            PhoneEvent.MusicPcmBlock(sequence, samples, PHONE_AUDIO_TITLE)
+        } else {
+            PhoneEvent.MicrophonePcmBlock(samples, PcmConversions.peakLevel(samples))
+        }
 
     private companion object {
         const val PHONE_AUDIO_TITLE = "Audio del teléfono (Music Mode)"

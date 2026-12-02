@@ -422,6 +422,16 @@ class DesktopConnectionService(
                     updateMediaTelemetry { it.copy(cameraFramesReceived = it.cameraFramesReceived + 1) }
                 }
             }
+            is PhoneEvent.CameraH264Frame -> {
+                if (!toggles.remoteCameraMic.cameraEnabled) {
+                    return current
+                }
+                virtualCameraMicPort.pushH264Frame(event.data, event.keyFrame, event.rotationDegrees)
+                mutate {
+                    updateLinkTelemetry { it.copy(framesReceived = it.framesReceived + 1) }
+                    updateMediaTelemetry { it.copy(cameraFramesReceived = it.cameraFramesReceived + 1) }
+                }
+            }
             is PhoneEvent.DisplayVsync -> {
                 if (!toggles.secondaryDisplay.enabled) {
                     return current

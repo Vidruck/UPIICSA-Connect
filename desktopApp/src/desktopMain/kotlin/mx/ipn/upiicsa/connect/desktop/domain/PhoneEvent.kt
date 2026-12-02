@@ -33,6 +33,11 @@ sealed class PhoneEvent {
     class CameraFrame(val frameIndex: Long, val encodedFrame: ByteArray) : PhoneEvent()
 
     /**
+     * Unidad de acceso H.264 de la cámara del teléfono con el giro necesario para verla derecha.
+     */
+    class CameraH264Frame(val frameIndex: Long, val data: ByteArray, val keyFrame: Boolean, val rotationDegrees: Int) : PhoneEvent()
+
+    /**
      * Latido periódico con métricas de calidad del enlace medidas por el teléfono.
      */
     data class LinkHeartbeat(val latencyMs: Int, val signalQualityPercent: Int) : PhoneEvent()
@@ -62,7 +67,7 @@ sealed class PhoneEvent {
      * aceptan tras confirmar el PIN en ambos equipos.
      */
     fun carriesUserData(): Boolean = this is IncomingNotification || this is ClipboardFromPhone || this is MusicPcmBlock ||
-        this is MicrophonePcmBlock || this is CameraFrame
+        this is MicrophonePcmBlock || this is CameraFrame || this is CameraH264Frame
 
     /**
      * El usuario activó o detuvo Music Mode desde el teléfono.

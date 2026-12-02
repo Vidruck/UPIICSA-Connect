@@ -33,6 +33,9 @@ class ChannelMessageCodecTest {
             ChannelMessage.PairingCommit(ByteArray(32) { 7 }),
             ChannelMessage.PairingKey(byteArrayOf(0x30, 0x59, 1, 2), ByteArray(16) { 9 }),
             ChannelMessage.PairingConfirm(true),
+            ChannelMessage.CodecSupport(h264 = true, opus = false),
+            ChannelMessage.EncodedVideoFrame(4, true, 270, 1280, 720, byteArrayOf(0, 0, 0, 1, 0x67)),
+            ChannelMessage.EncodedAudioChunk(AudioStreamKind.MICROPHONE, 2, 48_000, 1, byteArrayOf(-4, -1, -2)),
             ChannelMessage.Sealed(byteArrayOf(1, 2, 3, 4, 5))
         )
         for (mensaje in mensajes) {
@@ -94,6 +97,21 @@ class ChannelMessageCodecTest {
         assertContentEquals(byteArrayOf(0x51, 0, 0, 0, 2, 1, 2), ChannelMessageCodec.encode(ChannelMessage.PairingCommit(byteArrayOf(1, 2))))
         assertContentEquals(byteArrayOf(0x53, 1), ChannelMessageCodec.encode(ChannelMessage.PairingConfirm(true)))
         assertContentEquals(byteArrayOf(0x7F, 0xAB.toByte(), 0xCD.toByte()), ChannelMessageCodec.encode(ChannelMessage.Sealed(byteArrayOf(0xAB.toByte(), 0xCD.toByte()))))
+        assertContentEquals(
+            byteArrayOf(0x32, 0, 0, 0, 1, 1, 0, 90, 0, 2, 0, 3, 0, 0, 0, 1, 7),
+            ChannelMessageCodec.encode(ChannelMessage.EncodedVideoFrame(1, true, 90, 2, 3, byteArrayOf(7)))
+        )
+        assertContentEquals(
+            byteArrayOf(0x42, 1, 0, 0, 0, 1, 0, 0, 0xBB.toByte(), 0x80.toByte(), 2, 0, 0, 0, 1, 9),
+            ChannelMessageCodec.encode(ChannelMessage.EncodedAudioChunk(AudioStreamKind.MUSIC_MODE, 1, 48_000, 2, byteArrayOf(9)))
+        )
+        assertContentEquals(byteArrayOf(0x54, 1, 1), ChannelMessageCodec.encode(ChannelMessage.CodecSupport(true, true)))
+        assertEquals(
+            ProtocolErrorKind.INVALID_ENUM_VALUE,
+            assertFailsWith<ChannelProtocolException> {
+                ChannelMessageCodec.decode(byteArrayOf(0x32, 0, 0, 0, 1, 1, 0, 45, 0, 2, 0, 3, 0, 0, 0, 0))
+            }.kind
+        )
         assertEquals(2, ChannelMessageCodec.PROTOCOL_VERSION)
     }
 

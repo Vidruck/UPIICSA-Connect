@@ -85,6 +85,20 @@ class AndroidSocketLinkRepository(
     private var pairing: PhonePairing? = null
 
     /**
+     * Códecs que el ordenador anunció en esta sesión (H.264 y Opus).
+     */
+    @Volatile
+    var desktopCodecs: ChannelMessage.CodecSupport = ChannelMessage.CodecSupport(h264 = false, opus = false)
+        private set
+
+    /**
+     * Medio de la conexión vigente.
+     */
+    @Volatile
+    var activeMedium: TransportType = TransportType.USB_CABLE
+        private set
+
+    /**
      * Descriptor del ordenador alcanzable por el túnel USB.
      */
     val usbDesktop: RemoteDeviceDescriptor = RemoteDeviceDescriptor(
@@ -107,6 +121,8 @@ class AndroidSocketLinkRepository(
         medium: TransportType = TransportType.USB_CABLE
     ): String? {
         disconnect()
+        desktopCodecs = ChannelMessage.CodecSupport(h264 = false, opus = false)
+        activeMedium = medium
         return try {
             val link = FrameSocketChannel.connect(targetHost, targetPort, rustCore, medium)
             channel = link
@@ -166,6 +182,7 @@ class AndroidSocketLinkRepository(
                         emit(DesktopLinkEvent.Paired(result.second.pin))
                     }
                 }
+                is ChannelMessage.CodecSupport -> desktopCodecs = message
                 is ChannelMessage.PairingConfirm ->
                     if (message.confirmed && link.isEncrypted) emit(DesktopLinkEvent.DesktopConfirmed)
                 is ChannelMessage.MusicModeCommand -> emit(DesktopLinkEvent.MusicModeRequested(message.enabled))

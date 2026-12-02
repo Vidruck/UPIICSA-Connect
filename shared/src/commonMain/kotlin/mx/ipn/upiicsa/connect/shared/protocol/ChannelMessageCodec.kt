@@ -167,6 +167,70 @@ sealed class ChannelMessage {
     data class PairingConfirm(val confirmed: Boolean) : ChannelMessage()
 
     /**
+     * Códecs que el ordenador puede recibir; el teléfono usa H.264/Opus solo si se anuncian aquí.
+     */
+    data class CodecSupport(val h264: Boolean, val opus: Boolean) : ChannelMessage()
+
+    /**
+     * Unidad de acceso H.264 (Annex B) de la cámara; `rotationDegrees` es el giro horario necesario para verla derecha.
+     */
+    class EncodedVideoFrame(
+        val sequence: Long,
+        val keyFrame: Boolean,
+        val rotationDegrees: Int,
+        val width: Int,
+        val height: Int,
+        val data: ByteArray
+    ) : ChannelMessage() {
+
+        /**
+         * Igualdad por contenido.
+         */
+        override fun equals(other: Any?): Boolean = other is EncodedVideoFrame && sequence == other.sequence &&
+            keyFrame == other.keyFrame && rotationDegrees == other.rotationDegrees && width == other.width &&
+            height == other.height && data.contentEquals(other.data)
+
+        /**
+         * Código hash coherente con [equals].
+         */
+        override fun hashCode(): Int = (sequence.hashCode() * 31 + rotationDegrees) * 31 + data.contentHashCode()
+
+        /**
+         * Representación breve sin volcar los datos.
+         */
+        override fun toString(): String = "EncodedVideoFrame(seq=$sequence, clave=$keyFrame, ${rotationDegrees}°, ${width}x$height, ${data.size} B)"
+    }
+
+    /**
+     * Paquete de audio Opus de 20 ms (Music Mode o micrófono).
+     */
+    class EncodedAudioChunk(
+        val stream: AudioStreamKind,
+        val sequence: Long,
+        val sampleRateHz: Int,
+        val channels: Int,
+        val data: ByteArray
+    ) : ChannelMessage() {
+
+        /**
+         * Igualdad por contenido.
+         */
+        override fun equals(other: Any?): Boolean = other is EncodedAudioChunk && stream == other.stream &&
+            sequence == other.sequence && sampleRateHz == other.sampleRateHz && channels == other.channels &&
+            data.contentEquals(other.data)
+
+        /**
+         * Código hash coherente con [equals].
+         */
+        override fun hashCode(): Int = (stream.hashCode() * 31 + sequence.hashCode()) * 31 + data.contentHashCode()
+
+        /**
+         * Representación breve sin volcar los datos.
+         */
+        override fun toString(): String = "EncodedAudioChunk($stream, seq=$sequence, ${data.size} B)"
+    }
+
+    /**
      * Mensaje cifrado con AES-256-GCM tras el emparejamiento; `ciphertext` ocupa el resto de la carga útil.
      */
     class Sealed(val ciphertext: ByteArray) : ChannelMessage() {
@@ -189,10 +253,11 @@ sealed class ChannelMessage {
         get() = when (this) {
             is NotificationReply, is NotificationMarkRead, is NotificationDismiss, is NotificationPosted -> ServiceChannel.NOTIFICATION_RESOLUTION
             is ClipboardText -> ServiceChannel.CLIPBOARD_SYNC
-            is CameraMicCommand, is VideoFrame -> ServiceChannel.WEBCAM_MIC_STREAM
+            is CameraMicCommand, is VideoFrame, is EncodedVideoFrame -> ServiceChannel.WEBCAM_MIC_STREAM
             is MusicModeCommand -> ServiceChannel.MUSIC_MODE_AUDIO
             is AudioPcmChunk -> if (stream == AudioStreamKind.MUSIC_MODE) ServiceChannel.MUSIC_MODE_AUDIO else ServiceChannel.WEBCAM_MIC_STREAM
-            is HandshakeHello, is Heartbeat, is PairingCommit, is PairingKey, is PairingConfirm, is Sealed -> ServiceChannel.SESSION_CONTROL
+            is EncodedAudioChunk -> if (stream == AudioStreamKind.MUSIC_MODE) ServiceChannel.MUSIC_MODE_AUDIO else ServiceChannel.WEBCAM_MIC_STREAM
+            is HandshakeHello, is Heartbeat, is PairingCommit, is PairingKey, is PairingConfirm, is CodecSupport, is Sealed -> ServiceChannel.SESSION_CONTROL
         }
 
     companion object {
@@ -248,12 +313,15 @@ object ChannelMessageCodec {
     private const val TAG_CLIPBOARD_TEXT = 0x20
     private const val TAG_CAMERA_MIC_COMMAND = 0x30
     private const val TAG_VIDEO_FRAME = 0x31
+    private const val TAG_ENCODED_VIDEO_FRAME = 0x32
     private const val TAG_MUSIC_MODE_COMMAND = 0x40
     private const val TAG_AUDIO_PCM_CHUNK = 0x41
+    private const val TAG_ENCODED_AUDIO_CHUNK = 0x42
     private const val TAG_HANDSHAKE_HELLO = 0x50
     private const val TAG_PAIRING_COMMIT = 0x51
     private const val TAG_PAIRING_KEY = 0x52
     private const val TAG_PAIRING_CONFIRM = 0x53
+    private const val TAG_CODEC_SUPPORT = 0x54
 
     /**
      * Etiqueta de [ChannelMessage.Sealed].
@@ -350,6 +418,28 @@ object ChannelMessageCodec {
                 out.byte(TAG_PAIRING_CONFIRM)
                 out.flag(message.confirmed)
             }
+            is ChannelMessage.CodecSupport -> {
+                out.byte(TAG_CODEC_SUPPORT)
+                out.flag(message.h264)
+                out.flag(message.opus)
+            }
+            is ChannelMessage.EncodedVideoFrame -> {
+                out.byte(TAG_ENCODED_VIDEO_FRAME)
+                out.u32(message.sequence)
+                out.flag(message.keyFrame)
+                out.u16(message.rotationDegrees)
+                out.u16(message.width.coerceIn(0, 0xFFFF))
+                out.u16(message.height.coerceIn(0, 0xFFFF))
+                out.blob(message.data)
+            }
+            is ChannelMessage.EncodedAudioChunk -> {
+                out.byte(TAG_ENCODED_AUDIO_CHUNK)
+                out.byte(message.stream.wireId)
+                out.u32(message.sequence)
+                out.u32(message.sampleRateHz.toLong())
+                out.byte(message.channels)
+                out.blob(message.data)
+            }
             is ChannelMessage.Sealed -> {
                 out.byte(TAG_SEALED)
                 out.raw(message.ciphertext)
@@ -406,6 +496,24 @@ object ChannelMessageCodec {
             TAG_PAIRING_COMMIT -> ChannelMessage.PairingCommit(reader.blob())
             TAG_PAIRING_KEY -> ChannelMessage.PairingKey(reader.blob(), reader.blob())
             TAG_PAIRING_CONFIRM -> ChannelMessage.PairingConfirm(reader.flag())
+            TAG_CODEC_SUPPORT -> ChannelMessage.CodecSupport(reader.flag(), reader.flag())
+            TAG_ENCODED_VIDEO_FRAME -> {
+                val sequence = reader.u32()
+                val keyFrame = reader.flag()
+                val rotation = reader.u16().takeIf { it in setOf(0, 90, 180, 270) }
+                    ?: throw ChannelProtocolException(ProtocolErrorKind.INVALID_ENUM_VALUE)
+                ChannelMessage.EncodedVideoFrame(sequence, keyFrame, rotation, reader.u16(), reader.u16(), reader.blob())
+            }
+            TAG_ENCODED_AUDIO_CHUNK -> {
+                val streamId = reader.u8()
+                val stream = AudioStreamKind.entries.firstOrNull { it.wireId == streamId }
+                    ?: throw ChannelProtocolException(ProtocolErrorKind.INVALID_ENUM_VALUE)
+                val sequence = reader.u32()
+                val sampleRate = reader.u32().toInt()
+                val channels = reader.u8().takeIf { it == 1 || it == 2 }
+                    ?: throw ChannelProtocolException(ProtocolErrorKind.INVALID_ENUM_VALUE)
+                ChannelMessage.EncodedAudioChunk(stream, sequence, sampleRate, channels, reader.blob())
+            }
             TAG_SEALED -> ChannelMessage.Sealed(reader.rest())
             else -> throw ChannelProtocolException(ProtocolErrorKind.UNKNOWN_TAG)
         }

@@ -10,6 +10,7 @@ import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -103,5 +104,41 @@ class VirtualCameraMicAdapterTest {
         } finally {
             root.deleteRecursively()
         }
+    }
+
+    /**
+     * Verifica que H.264 reinicie ffmpeg con el formato y giro correctos y espere un cuadro clave tras el reinicio.
+     */
+    @Test
+    fun h264ConGiroEsperaCuadroClave() = runBlocking {
+        val pipes = mutableListOf<RecordingPipe>()
+        val adapter = LinuxV4l2CameraMicAdapter(
+            launcher = { command -> RecordingPipe(command).also { pipes += it } },
+            findCameraDevice = { "/dev/video9" }
+        )
+        assertTrue(adapter.supportsH264())
+        adapter.enableVirtualDevices(enableCamera = true, enableMicrophone = false)
+        adapter.pushH264Frame(byteArrayOf(1), keyFrame = false, rotationDegrees = 270)
+        adapter.pushH264Frame(byteArrayOf(2), keyFrame = true, rotationDegrees = 270)
+        adapter.pushH264Frame(byteArrayOf(3), keyFrame = false, rotationDegrees = 270)
+        assertEquals(2, pipes.size)
+        assertTrue(pipes[0].closed)
+        assertEquals(LinuxVirtualMediaCommands.cameraFeed("/dev/video9", h264 = true, rotationDegrees = 270), pipes[1].command)
+        assertTrue(pipes[1].command.contains("transpose=2,format=yuv420p"))
+        assertEquals(listOf(2, 3), pipes[1].received.map { it.single().toInt() })
+        assertEquals(listOf("transpose=1", "transpose=1"), LinuxVirtualMediaCommands.rotationFilters(180))
+    }
+
+    /**
+     * Verifica la decodificación Opus con libopus del sistema (se omite si no está instalada).
+     */
+    @Test
+    fun decodificaOpusConLibopus() {
+        org.junit.Assume.assumeTrue(mx.ipn.upiicsa.connect.desktop.adapters.audio.JnaOpusDecoderFactory.isAvailable)
+        val decoder = assertNotNull(mx.ipn.upiicsa.connect.desktop.adapters.audio.JnaOpusDecoderFactory.create(48_000, 1))
+        // [DUMMY-PRUEBAS]: Paquete Opus mínimo de silencio (TOC de 20 ms CELT) usado solo para verificar el enlace con libopus.
+        val samples = assertNotNull(decoder.decode(byteArrayOf(0xF8.toByte(), 0xFF.toByte(), 0xFE.toByte())))
+        assertEquals(960, samples.size)
+        decoder.close()
     }
 }

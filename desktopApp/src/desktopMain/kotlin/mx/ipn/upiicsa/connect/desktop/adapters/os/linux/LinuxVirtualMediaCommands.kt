@@ -19,10 +19,24 @@ object LinuxVirtualMediaCommands {
     const val MIC_SOURCE = "upiicsa_mic_fuente"
 
     /**
-     * `ffmpeg` decodifica el flujo MJPEG (JPEG concatenados) y lo escribe como YUV 4:2:0 en el dispositivo virtual.
+     * `ffmpeg` decodifica el flujo MJPEG (JPEG concatenados) o H.264 (Annex B), lo gira `rotationDegrees` en sentido
+     * horario y lo escribe como YUV 4:2:0 en el dispositivo virtual.
      */
-    fun cameraFeed(device: String): List<String> =
-        listOf("ffmpeg", "-hide_banner", "-loglevel", "error", "-f", "mjpeg", "-i", "pipe:0", "-vf", "format=yuv420p", "-f", "v4l2", device)
+    fun cameraFeed(device: String, h264: Boolean = false, rotationDegrees: Int = 0): List<String> =
+        listOf(
+            "ffmpeg", "-hide_banner", "-loglevel", "error", "-fflags", "nobuffer", "-f", if (h264) "h264" else "mjpeg",
+            "-i", "pipe:0", "-vf", (rotationFilters(rotationDegrees) + "format=yuv420p").joinToString(","), "-f", "v4l2", device
+        )
+
+    /**
+     * Filtros `transpose` de `ffmpeg` equivalentes a un giro horario.
+     */
+    fun rotationFilters(rotationDegrees: Int): List<String> = when (rotationDegrees) {
+        90 -> listOf("transpose=1")
+        180 -> listOf("transpose=1", "transpose=1")
+        270 -> listOf("transpose=2")
+        else -> emptyList()
+    }
 
     /**
      * Carga el sumidero nulo `upiicsa_mic`.

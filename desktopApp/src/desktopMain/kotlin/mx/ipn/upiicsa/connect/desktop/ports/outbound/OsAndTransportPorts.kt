@@ -149,6 +149,16 @@ interface OsVirtualCameraMicOutboundPort {
      * Inyecta muestras de audio del micrófono del teléfono hacia la entrada virtual de videollamadas.
      */
     suspend fun pushMicAudio(pcmSamples: ShortArray)
+
+    /**
+     * Indica si el adaptador puede recibir H.264 (por ejemplo, `ffmpeg` y `v4l2loopback` presentes).
+     */
+    fun supportsH264(): Boolean = false
+
+    /**
+     * Inyecta una unidad de acceso H.264 girando la imagen `rotationDegrees` en sentido horario.
+     */
+    suspend fun pushH264Frame(data: ByteArray, keyFrame: Boolean, rotationDegrees: Int) = Unit
 }
 
 /**

@@ -30,6 +30,7 @@ import mx.ipn.upiicsa.connect.android.model.DesktopLinkEvent
 import mx.ipn.upiicsa.connect.android.model.LanDesktop
 import mx.ipn.upiicsa.connect.android.model.media.AndroidAudioCapture
 import mx.ipn.upiicsa.connect.android.model.media.AndroidCameraCapture
+import mx.ipn.upiicsa.connect.android.model.media.AndroidH264CameraCapture
 import mx.ipn.upiicsa.connect.android.model.media.RealMediaStreamer
 import mx.ipn.upiicsa.connect.android.model.nativecore.AndroidNativeCoreLoader
 import mx.ipn.upiicsa.connect.android.model.permissions.AndroidPermissionRepository
@@ -1055,7 +1056,7 @@ class AndroidConnectionViewModel(
                 systemClipboardRepository = context?.let { AndroidSystemClipboardRepository(it) },
                 permissionChecker = context?.let { AndroidPermissionRepository(it) } ?: PermissionChecker { true },
                 linkForeground = context?.let { AndroidLinkForegroundRepository(it) },
-                realMedia = context?.let { RealMediaStreamer(socketLink, AndroidAudioCapture(), AndroidCameraCapture(it)) },
+                realMedia = context?.let { RealMediaStreamer(socketLink, AndroidAudioCapture(), AndroidCameraCapture(it), AndroidH264CameraCapture(it)) },
                 lanDiscovery = context?.let { AndroidLanDiscoveryRepository(it) }
             )
         }

@@ -11,16 +11,9 @@ import mx.ipn.upiicsa.connect.desktop.adapters.os.windows.WindowsIddCxDisplayAda
 import mx.ipn.upiicsa.connect.desktop.adapters.os.windows.WindowsWasapiAudioSinkAdapter
 import mx.ipn.upiicsa.connect.desktop.adapters.os.windows.WindowsWin32ClipboardAdapter
 import mx.ipn.upiicsa.connect.desktop.adapters.os.windows.WindowsWinRtNotificationAdapter
-import mx.ipn.upiicsa.connect.desktop.adapters.simulation.DummyPhoneEventStreamAdapter
 import mx.ipn.upiicsa.connect.desktop.adapters.preferences.FileDesktopPreferencesAdapter
-import mx.ipn.upiicsa.connect.desktop.adapters.process.SystemProcessRunner
 import mx.ipn.upiicsa.connect.desktop.adapters.transport.DesktopLinkMode
-import mx.ipn.upiicsa.connect.desktop.adapters.transport.MultiChannelTransportAdapter
-import mx.ipn.upiicsa.connect.desktop.adapters.transport.tcp.AdbDeviceBridge
-import mx.ipn.upiicsa.connect.desktop.adapters.transport.tcp.SocketPhoneEventStreamAdapter
-import mx.ipn.upiicsa.connect.desktop.adapters.transport.lan.LanServiceAdvertiser
-import mx.ipn.upiicsa.connect.desktop.adapters.transport.tcp.TcpLinkSession
-import mx.ipn.upiicsa.connect.desktop.adapters.transport.tcp.TcpLinkTransportAdapter
+import mx.ipn.upiicsa.connect.desktop.adapters.transport.LinkPortsFactory
 import mx.ipn.upiicsa.connect.desktop.application.DesktopConnectionService
 import mx.ipn.upiicsa.connect.desktop.domain.DesktopSessionAggregate
 import mx.ipn.upiicsa.connect.desktop.ports.inbound.LinkModeInfo
@@ -30,9 +23,6 @@ import mx.ipn.upiicsa.connect.desktop.ports.outbound.OsClipboardOutboundPort
 import mx.ipn.upiicsa.connect.desktop.ports.outbound.OsNotificationOutboundPort
 import mx.ipn.upiicsa.connect.desktop.ports.outbound.OsVirtualCameraMicOutboundPort
 import mx.ipn.upiicsa.connect.desktop.ports.outbound.OsVirtualDisplayOutboundPort
-import mx.ipn.upiicsa.connect.desktop.ports.outbound.DeviceTransportOutboundPort
-import mx.ipn.upiicsa.connect.desktop.ports.outbound.PhoneEventStreamOutboundPort
-import mx.ipn.upiicsa.connect.shared.link.UpiicsaLinkDefaults
 import mx.ipn.upiicsa.connect.shared.model.DesktopOsPlatform
 import mx.ipn.upiicsa.connect.shared.protocol.RustCoreBridgeContract
 
@@ -107,7 +97,7 @@ object OsAdapterFactory {
         val linkMode = DesktopLinkMode.resolve(linkModeOverride, preferences.isRealLinkPreferred())
         val bundle = createPortBundle(platform, linkMode)
         val wifiAllowed = linkMode == DesktopLinkMode.REAL_TCP && preferences.isWifiLinkAllowed()
-        val (transportPort, phoneEventPort) = createLinkPorts(linkMode, rustCore, wifiAllowed)
+        val (transportPort, phoneEventPort) = LinkPortsFactory.create(linkMode, rustCore, wifiAllowed, bundle.virtualCameraMicPort::supportsH264)
         return DesktopConnectionService(
             aggregate = DesktopSessionAggregate(),
             rustCore = rustCore,
@@ -126,24 +116,5 @@ object OsAdapterFactory {
             ),
             preferencesPort = preferences
         )
-    }
-
-    /**
-     * Construye el par transporte / flujo de eventos del teléfono según el modo de enlace elegido.
-     */
-    fun createLinkPorts(
-        linkMode: DesktopLinkMode,
-        rustCore: RustCoreBridgeContract,
-        wifiAllowed: Boolean = false
-    ): Pair<DeviceTransportOutboundPort, PhoneEventStreamOutboundPort> = when (linkMode) {
-        // [DECISIÓN TÉCNICA]: El simulador sigue siendo el modo por omisión hasta validar el enlace real con dispositivos físicos.
-        DesktopLinkMode.SIMULATED -> MultiChannelTransportAdapter(rustCore) to DummyPhoneEventStreamAdapter()
-        DesktopLinkMode.REAL_TCP -> {
-            val session = TcpLinkSession(rustCore, lanPort = UpiicsaLinkDefaults.LAN_TCP_PORT.takeIf { wifiAllowed })
-            if (wifiAllowed) {
-                session.listenLan()?.let { port -> LanServiceAdvertiser.start(port)?.let { advertiser -> Runtime.getRuntime().addShutdownHook(Thread(advertiser::close)) } }
-            }
-            TcpLinkTransportAdapter(session, AdbDeviceBridge(SystemProcessRunner())) to SocketPhoneEventStreamAdapter(session)
-        }
     }
 }

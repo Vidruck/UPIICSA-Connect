@@ -189,7 +189,7 @@ class TcpLinkLoopbackTest {
                 phone.incoming().collect { message ->
                     if (message is ChannelMessage.Heartbeat) {
                         phone.send(message)
-                    } else {
+                    } else if (message !is ChannelMessage.CodecSupport) {
                         fromDesktop.send(message)
                     }
                 }

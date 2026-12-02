@@ -9,7 +9,6 @@ import mx.ipn.upiicsa.connect.desktop.adapters.process.ProcessRunner
 import mx.ipn.upiicsa.connect.desktop.adapters.process.SystemProcessPipeLauncher
 import mx.ipn.upiicsa.connect.desktop.adapters.process.SystemProcessRunner
 import mx.ipn.upiicsa.connect.desktop.ports.outbound.OsVirtualCameraMicOutboundPort
-import mx.ipn.upiicsa.connect.shared.protocol.PcmConversions
 
 /**
  * Adaptador exclusivo de GNU/Linux: la cámara del teléfono alimenta un dispositivo `v4l2loopback` mediante `ffmpeg`
@@ -24,8 +23,10 @@ class LinuxV4l2CameraMicAdapter(
 ) : OsVirtualCameraMicOutboundPort {
 
     private var cameraPipe: ProcessPipe? = null
-    private var micPipe: ProcessPipe? = null
-    private val micModules = mutableListOf<String>()
+    private var cameraDevice: String? = null
+    private var cameraFormat: Pair<Boolean, Int> = false to 0
+    private var awaitingKeyFrame = false
+    private val microphone = LinuxVirtualMicrophone(launcher, runner, micSampleRateHz)
 
     /**
      * Cuadros entregados (o contabilizados en memoria) desde que se activó la cámara.
@@ -39,7 +40,7 @@ class LinuxV4l2CameraMicAdapter(
      */
     override suspend fun enableVirtualDevices(enableCamera: Boolean, enableMicrophone: Boolean): Boolean = withContext(Dispatchers.IO) {
         val cameraReady = if (enableCamera) cameraPipe?.isAlive == true || openCamera() else closeCamera()
-        val micReady = if (enableMicrophone) micPipe?.isAlive == true || openMicrophone() else closeMicrophone()
+        val micReady = if (enableMicrophone) microphone.isOpen || microphone.open() else microphone.close()
         cameraReady && micReady
     }
 
@@ -50,17 +51,48 @@ class LinuxV4l2CameraMicAdapter(
         if (frameBytes.isEmpty()) {
             return
         }
+        switchCameraFormat(h264 = false, rotationDegrees = 0)
         cameraPipe?.offer(frameBytes)
         injectedVideoFrames++
+    }
+
+    /**
+     * Indica si hay `ffmpeg` y un dispositivo `v4l2loopback` para recibir H.264.
+     */
+    override fun supportsH264(): Boolean = launcher != null && findCameraDevice() != null
+
+    /**
+     * Entrega H.264 a `ffmpeg`; tras reiniciarlo (cambio de formato o de giro) espera un cuadro clave para no mostrar basura.
+     */
+    override suspend fun pushH264Frame(data: ByteArray, keyFrame: Boolean, rotationDegrees: Int) {
+        switchCameraFormat(h264 = true, rotationDegrees = rotationDegrees)
+        if (awaitingKeyFrame && !keyFrame) {
+            return
+        }
+        awaitingKeyFrame = false
+        cameraPipe?.offer(data)
+        injectedVideoFrames++
+    }
+
+    /**
+     * Reinicia `ffmpeg` si cambia el formato de entrada o el giro mientras la cámara está activa.
+     */
+    private fun switchCameraFormat(h264: Boolean, rotationDegrees: Int) {
+        val device = cameraDevice ?: return
+        if (cameraFormat == (h264 to rotationDegrees) && cameraPipe?.isAlive == true) {
+            return
+        }
+        cameraPipe?.close()
+        cameraFormat = h264 to rotationDegrees
+        cameraPipe = launcher?.start(LinuxVirtualMediaCommands.cameraFeed(device, h264, rotationDegrees))
+        awaitingKeyFrame = h264
     }
 
     /**
      * Entrega muestras del micrófono del teléfono a `pacat` en `s16le`.
      */
     override suspend fun pushMicAudio(pcmSamples: ShortArray) {
-        if (pcmSamples.isNotEmpty()) {
-            micPipe?.offer(PcmConversions.shortsToLittleEndian(pcmSamples))
-        }
+        microphone.push(pcmSamples)
     }
 
     /**
@@ -68,6 +100,8 @@ class LinuxV4l2CameraMicAdapter(
      */
     private fun openCamera(): Boolean {
         val device = findCameraDevice() ?: return false
+        cameraDevice = device
+        cameraFormat = false to 0
         cameraPipe = launcher?.start(LinuxVirtualMediaCommands.cameraFeed(device))
         injectedVideoFrames = 0
         return cameraPipe != null
@@ -79,41 +113,11 @@ class LinuxV4l2CameraMicAdapter(
     private fun closeCamera(): Boolean {
         cameraPipe?.close()
         cameraPipe = null
-        return true
-    }
-
-    /**
-     * Crea el sumidero y la fuente virtuales y arranca `pacat`.
-     */
-    private fun openMicrophone(): Boolean {
-        val activeRunner = runner ?: return false
-        for (command in listOf(LinuxVirtualMediaCommands.loadMicSink(), LinuxVirtualMediaCommands.loadMicSource())) {
-            val result = activeRunner.run(command, null, TIMEOUT_MS)
-            val index = result?.takeIf { it.succeeded }?.stdout?.trim()?.takeIf { it.isNotEmpty() }
-            if (index == null) {
-                closeMicrophone()
-                return false
-            }
-            micModules += index
-        }
-        micPipe = launcher?.start(LinuxVirtualMediaCommands.micFeed(micSampleRateHz))
-        return micPipe != null
-    }
-
-    /**
-     * Detiene `pacat` y descarga los módulos en orden inverso.
-     */
-    private fun closeMicrophone(): Boolean {
-        micPipe?.close()
-        micPipe = null
-        micModules.asReversed().forEach { runner?.run(LinuxVirtualMediaCommands.unloadModule(it), null, TIMEOUT_MS) }
-        micModules.clear()
+        cameraDevice = null
         return true
     }
 
     companion object {
-        private const val TIMEOUT_MS = 3_000L
-
         /**
          * Construye el adaptador con las herramientas disponibles en el equipo (`ffmpeg`, `pactl`, `pacat`).
          */

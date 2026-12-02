@@ -99,6 +99,25 @@ pub enum ChannelMessage {
     PairingConfirm {
         confirmed: bool,
     },
+    CodecSupport {
+        h264: bool,
+        opus: bool,
+    },
+    EncodedVideoFrame {
+        sequence: u32,
+        key_frame: bool,
+        rotation_degrees: u16,
+        width: u16,
+        height: u16,
+        data: Vec<u8>,
+    },
+    EncodedAudioChunk {
+        stream: AudioStreamKind,
+        sequence: u32,
+        sample_rate_hz: u32,
+        channels: u8,
+        data: Vec<u8>,
+    },
     Sealed {
         ciphertext: Vec<u8>,
     },
@@ -125,12 +144,15 @@ mod tag {
     pub const CLIPBOARD_TEXT: u8 = 0x20;
     pub const CAMERA_MIC_COMMAND: u8 = 0x30;
     pub const VIDEO_FRAME: u8 = 0x31;
+    pub const ENCODED_VIDEO_FRAME: u8 = 0x32;
     pub const MUSIC_MODE_COMMAND: u8 = 0x40;
     pub const AUDIO_PCM_CHUNK: u8 = 0x41;
+    pub const ENCODED_AUDIO_CHUNK: u8 = 0x42;
     pub const HANDSHAKE_HELLO: u8 = 0x50;
     pub const PAIRING_COMMIT: u8 = 0x51;
     pub const PAIRING_KEY: u8 = 0x52;
     pub const PAIRING_CONFIRM: u8 = 0x53;
+    pub const CODEC_SUPPORT: u8 = 0x54;
     pub const SEALED: u8 = 0x7F;
     pub const HEARTBEAT: u8 = 0x60;
 }
@@ -144,19 +166,22 @@ impl ChannelMessage {
             | Self::NotificationDismiss { .. }
             | Self::NotificationPosted { .. } => ServiceChannel::NotificationResolution,
             Self::ClipboardText { .. } => ServiceChannel::ClipboardSync,
-            Self::CameraMicCommand { .. } | Self::VideoFrame { .. } => {
-                ServiceChannel::WebcamMicStream
-            }
+            Self::CameraMicCommand { .. }
+            | Self::VideoFrame { .. }
+            | Self::EncodedVideoFrame { .. } => ServiceChannel::WebcamMicStream,
             Self::MusicModeCommand { .. } => ServiceChannel::MusicModeAudio,
-            Self::AudioPcmChunk { stream, .. } => match stream {
-                AudioStreamKind::MusicMode => ServiceChannel::MusicModeAudio,
-                AudioStreamKind::Microphone => ServiceChannel::WebcamMicStream,
-            },
+            Self::AudioPcmChunk { stream, .. } | Self::EncodedAudioChunk { stream, .. } => {
+                match stream {
+                    AudioStreamKind::MusicMode => ServiceChannel::MusicModeAudio,
+                    AudioStreamKind::Microphone => ServiceChannel::WebcamMicStream,
+                }
+            }
             Self::HandshakeHello { .. }
             | Self::Heartbeat { .. }
             | Self::PairingCommit { .. }
             | Self::PairingKey { .. }
             | Self::PairingConfirm { .. }
+            | Self::CodecSupport { .. }
             | Self::Sealed { .. } => ServiceChannel::SessionControl,
         }
     }
@@ -277,6 +302,42 @@ impl ChannelMessage {
                 out.push(tag::PAIRING_CONFIRM);
                 out.push(u8::from(*confirmed));
             }
+            Self::CodecSupport { h264, opus } => {
+                out.push(tag::CODEC_SUPPORT);
+                out.push(u8::from(*h264));
+                out.push(u8::from(*opus));
+            }
+            Self::EncodedVideoFrame {
+                sequence,
+                key_frame,
+                rotation_degrees,
+                width,
+                height,
+                data,
+            } => {
+                out.reserve(data.len() + 16);
+                out.push(tag::ENCODED_VIDEO_FRAME);
+                out.extend_from_slice(&sequence.to_be_bytes());
+                out.push(u8::from(*key_frame));
+                out.extend_from_slice(&rotation_degrees.to_be_bytes());
+                out.extend_from_slice(&width.to_be_bytes());
+                out.extend_from_slice(&height.to_be_bytes());
+                write_blob(&mut out, data)?;
+            }
+            Self::EncodedAudioChunk {
+                stream,
+                sequence,
+                sample_rate_hz,
+                channels,
+                data,
+            } => {
+                out.push(tag::ENCODED_AUDIO_CHUNK);
+                out.push(*stream as u8);
+                out.extend_from_slice(&sequence.to_be_bytes());
+                out.extend_from_slice(&sample_rate_hz.to_be_bytes());
+                out.push(*channels);
+                write_blob(&mut out, data)?;
+            }
             Self::Sealed { ciphertext } => {
                 out.push(tag::SEALED);
                 out.extend_from_slice(ciphertext);
@@ -380,6 +441,41 @@ impl ChannelMessage {
             tag::PAIRING_CONFIRM => Self::PairingConfirm {
                 confirmed: reader.flag()?,
             },
+            tag::CODEC_SUPPORT => Self::CodecSupport {
+                h264: reader.flag()?,
+                opus: reader.flag()?,
+            },
+            tag::ENCODED_VIDEO_FRAME => Self::EncodedVideoFrame {
+                sequence: reader.u32()?,
+                key_frame: reader.flag()?,
+                rotation_degrees: match reader.u16()? {
+                    degrees @ (0 | 90 | 180 | 270) => degrees,
+                    _ => return Err(ProtocolError::InvalidEnumValue),
+                },
+                width: reader.u16()?,
+                height: reader.u16()?,
+                data: reader.blob()?,
+            },
+            tag::ENCODED_AUDIO_CHUNK => {
+                let stream = match reader.u8()? {
+                    1 => AudioStreamKind::MusicMode,
+                    2 => AudioStreamKind::Microphone,
+                    _ => return Err(ProtocolError::InvalidEnumValue),
+                };
+                let sequence = reader.u32()?;
+                let sample_rate_hz = reader.u32()?;
+                let channels = match reader.u8()? {
+                    count @ (1 | 2) => count,
+                    _ => return Err(ProtocolError::InvalidEnumValue),
+                };
+                Self::EncodedAudioChunk {
+                    stream,
+                    sequence,
+                    sample_rate_hz,
+                    channels,
+                    data: reader.blob()?,
+                }
+            }
             tag::SEALED => Self::Sealed {
                 ciphertext: reader.rest(),
             },
@@ -573,6 +669,25 @@ mod tests {
                 nonce: vec![9; 16],
             },
             ChannelMessage::PairingConfirm { confirmed: true },
+            ChannelMessage::CodecSupport {
+                h264: true,
+                opus: false,
+            },
+            ChannelMessage::EncodedVideoFrame {
+                sequence: 4,
+                key_frame: true,
+                rotation_degrees: 270,
+                width: 1280,
+                height: 720,
+                data: vec![0, 0, 0, 1, 0x67],
+            },
+            ChannelMessage::EncodedAudioChunk {
+                stream: AudioStreamKind::Microphone,
+                sequence: 2,
+                sample_rate_hz: 48_000,
+                channels: 1,
+                data: vec![0xFC, 0xFF, 0xFE],
+            },
             ChannelMessage::Sealed {
                 ciphertext: vec![1, 2, 3, 4, 5],
             },
@@ -665,6 +780,44 @@ mod tests {
             vec![0x52, 0, 0, 0, 1, 0xAA, 0, 0, 0, 2, 0xBB, 0xCC]
         );
         assert_eq!(llave.channel(), ServiceChannel::SessionControl);
+        assert_eq!(
+            ChannelMessage::EncodedVideoFrame {
+                sequence: 1,
+                key_frame: true,
+                rotation_degrees: 90,
+                width: 2,
+                height: 3,
+                data: vec![7]
+            }
+            .encode()
+            .unwrap(),
+            vec![0x32, 0, 0, 0, 1, 1, 0, 90, 0, 2, 0, 3, 0, 0, 0, 1, 7]
+        );
+        assert_eq!(
+            ChannelMessage::EncodedAudioChunk {
+                stream: AudioStreamKind::MusicMode,
+                sequence: 1,
+                sample_rate_hz: 48_000,
+                channels: 2,
+                data: vec![9]
+            }
+            .encode()
+            .unwrap(),
+            vec![0x42, 1, 0, 0, 0, 1, 0, 0, 0xBB, 0x80, 2, 0, 0, 0, 1, 9]
+        );
+        assert_eq!(
+            ChannelMessage::CodecSupport {
+                h264: true,
+                opus: true
+            }
+            .encode()
+            .unwrap(),
+            vec![0x54, 1, 1]
+        );
+        assert_eq!(
+            ChannelMessage::decode(&[0x32, 0, 0, 0, 1, 1, 0, 45, 0, 2, 0, 3, 0, 0, 0, 0]),
+            Err(ProtocolError::InvalidEnumValue)
+        );
         assert_eq!(
             ChannelMessage::PairingConfirm { confirmed: true }
                 .encode()
