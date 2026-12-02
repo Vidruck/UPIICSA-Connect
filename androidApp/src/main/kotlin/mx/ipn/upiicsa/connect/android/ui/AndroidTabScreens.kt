@@ -156,7 +156,10 @@ fun EnlaceTab(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Text("Confirma este PIN en el ordenador", style = MaterialTheme.typography.labelLarge)
+                            Text(
+                                text = if (uiState.pairingVerified) "PIN verificado (ECDH): debe coincidir con el ordenador" else "Confirma este PIN en el ordenador",
+                                style = MaterialTheme.typography.labelLarge
+                            )
                             PairingPinDisplay(pin = uiState.pairingPin)
                         }
                     }

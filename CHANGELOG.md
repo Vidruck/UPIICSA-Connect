@@ -23,6 +23,7 @@ Todas las versiones se publican en la sección *Releases* del repositorio. Las v
 - Protocolo v2: audio PCM y cuadros de cámara viajan por el enlace (**ambas apps deben actualizarse**; una versión distinta se desconecta con aviso).
 - Android (enlace real): Music Mode captura el audio de las apps del teléfono (Android 10+, tras aceptar «Iniciar grabación»), y la cámara frontal/trasera y el micrófono se transmiten a la PC. Aún sin probar en un dispositivo físico.
 - GNU/Linux: la cámara del teléfono aparece como webcam en `v4l2loopback` (requiere `ffmpeg` y `sudo modprobe v4l2loopback`) y su micrófono como «Microfono-UPIICSA-Connect» (requiere `pactl` y `pacat`).
+- Emparejamiento criptográfico con el enlace real: ECDH P-256 con compromiso previo y PIN de 6 dígitos derivado (SAS); ambos equipos marcan el PIN como **verificado**. Una clave que no coincide con su compromiso cierra el enlace.
 - Documentación técnica por tema en `docs/` con índice (`docs/README.md`), capturas comentadas, diagramas de navegación, componentes y ER, y auditoría del código generado con IA.
 - Accesibilidad: los interruptores se anuncian con su título y descripción y toda la fila es táctil; el PIN se lee dígito por dígito; los medidores informan su porcentaje; el mensaje de estado de Android se anuncia al cambiar.
 

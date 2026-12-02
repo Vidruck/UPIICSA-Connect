@@ -1,5 +1,6 @@
 package mx.ipn.upiicsa.connect.desktop.adapters
 
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -24,6 +25,7 @@ import mx.ipn.upiicsa.connect.desktop.ports.outbound.OsNotificationOutboundPort
 import mx.ipn.upiicsa.connect.desktop.ports.outbound.OsVirtualCameraMicOutboundPort
 import mx.ipn.upiicsa.connect.desktop.ports.outbound.OsVirtualDisplayOutboundPort
 import mx.ipn.upiicsa.connect.shared.link.FrameSocketChannel
+import mx.ipn.upiicsa.connect.shared.link.PhonePairing
 import mx.ipn.upiicsa.connect.shared.model.ConnectionDirection
 import mx.ipn.upiicsa.connect.shared.model.ConnectionStatus
 import mx.ipn.upiicsa.connect.shared.model.NotificationResolutionAction
@@ -40,6 +42,8 @@ import java.io.IOException
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 /**
@@ -249,6 +253,42 @@ class TcpLinkLoopbackTest {
 
             phone.send(ChannelMessage.MusicModeCommand(enabled = false, gainMilli = 1000))
             service.sessionState.first { !it.featureToggles.musicMode.enabled }
+            phone.close()
+        }
+    }
+
+    /**
+     * Verifica el emparejamiento ECDH extremo a extremo: el escritorio sustituye el PIN provisional por el código SAS.
+     */
+    @Test
+    fun emparejamientoEcdhVerificaElPin() = runBlocking {
+        withTimeout(20_000) {
+            val port = session.listen()
+            scope.launch { service.runPhoneEventLoop() }
+            val desktopConnect = scope.async {
+                service.connectToDevice(TELEFONO_LOOPBACK, TransportType.USB_CABLE, ConnectionDirection.MOBILE_TO_DESKTOP)
+            }
+            val phone = connectPhone(port)
+            val pairing = PhonePairing()
+            val phonePin = CompletableDeferred<Int>()
+            scope.launch {
+                phone.incoming().collect { message ->
+                    when (message) {
+                        is ChannelMessage.Heartbeat -> phone.send(message)
+                        is ChannelMessage.PairingKey -> {
+                            val (ownKey, pin) = assertNotNull(pairing.onDesktopKey(message))
+                            phone.send(ownKey)
+                            phonePin.complete(pin)
+                        }
+                        else -> Unit
+                    }
+                }
+            }
+            assertEquals(ConnectionStatus.CONNECTED, desktopConnect.await().status)
+            assertFalse(service.sessionState.value.pairingVerified)
+            phone.send(pairing.commit())
+            val verified = service.sessionState.first { it.pairingVerified }
+            assertEquals(phonePin.await(), verified.pairingPin)
             phone.close()
         }
     }

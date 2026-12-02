@@ -411,6 +411,10 @@ class DesktopConnectionService(
                 mutate { log(clock(), ActivityCategory.CONNECTION, "Enlace cerrado: ${event.reason}") }
                 disconnect()
             }
+            is PhoneEvent.PairingVerified -> mutate {
+                confirmPairing(event.pin)
+                log(clock(), ActivityCategory.CONNECTION, "Emparejamiento ECDH verificado (PIN ${DisplayFormatters.pairingPin(event.pin)})")
+            }
             is PhoneEvent.PhoneMusicModeChanged ->
                 if (toggles.musicMode.enabled == event.enabled) {
                     current

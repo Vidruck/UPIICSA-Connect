@@ -48,6 +48,11 @@ sealed class PhoneEvent {
     data class LinkClosed(val reason: String) : PhoneEvent()
 
     /**
+     * El emparejamiento ECDH concluyó: `pin` es el código SAS de 6 dígitos que ambos equipos deben mostrar.
+     */
+    data class PairingVerified(val pin: Int) : PhoneEvent()
+
+    /**
      * El usuario activó o detuvo Music Mode desde el teléfono.
      */
     data class PhoneMusicModeChanged(val enabled: Boolean) : PhoneEvent()

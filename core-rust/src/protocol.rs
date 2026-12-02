@@ -89,6 +89,13 @@ pub enum ChannelMessage {
         height: u16,
         jpeg: Vec<u8>,
     },
+    PairingCommit {
+        commitment: Vec<u8>,
+    },
+    PairingKey {
+        public_key: Vec<u8>,
+        nonce: Vec<u8>,
+    },
 }
 
 /// Errores de codificación o decodificación de mensajes de aplicación.
@@ -115,6 +122,8 @@ mod tag {
     pub const MUSIC_MODE_COMMAND: u8 = 0x40;
     pub const AUDIO_PCM_CHUNK: u8 = 0x41;
     pub const HANDSHAKE_HELLO: u8 = 0x50;
+    pub const PAIRING_COMMIT: u8 = 0x51;
+    pub const PAIRING_KEY: u8 = 0x52;
     pub const HEARTBEAT: u8 = 0x60;
 }
 
@@ -135,7 +144,10 @@ impl ChannelMessage {
                 AudioStreamKind::MusicMode => ServiceChannel::MusicModeAudio,
                 AudioStreamKind::Microphone => ServiceChannel::WebcamMicStream,
             },
-            Self::HandshakeHello { .. } | Self::Heartbeat { .. } => ServiceChannel::SessionControl,
+            Self::HandshakeHello { .. }
+            | Self::Heartbeat { .. }
+            | Self::PairingCommit { .. }
+            | Self::PairingKey { .. } => ServiceChannel::SessionControl,
         }
     }
 
@@ -242,6 +254,15 @@ impl ChannelMessage {
                 out.extend_from_slice(&height.to_be_bytes());
                 write_blob(&mut out, jpeg)?;
             }
+            Self::PairingCommit { commitment } => {
+                out.push(tag::PAIRING_COMMIT);
+                write_blob(&mut out, commitment)?;
+            }
+            Self::PairingKey { public_key, nonce } => {
+                out.push(tag::PAIRING_KEY);
+                write_blob(&mut out, public_key)?;
+                write_blob(&mut out, nonce)?;
+            }
         }
         Ok(out)
     }
@@ -330,6 +351,13 @@ impl ChannelMessage {
                 width: reader.u16()?,
                 height: reader.u16()?,
                 jpeg: reader.blob()?,
+            },
+            tag::PAIRING_COMMIT => Self::PairingCommit {
+                commitment: reader.blob()?,
+            },
+            tag::PAIRING_KEY => Self::PairingKey {
+                public_key: reader.blob()?,
+                nonce: reader.blob()?,
             },
             _ => return Err(ProtocolError::UnknownTag),
         };
@@ -506,6 +534,13 @@ mod tests {
                 height: 720,
                 jpeg: vec![0xFF, 0xD8, 0xFF, 0xD9],
             },
+            ChannelMessage::PairingCommit {
+                commitment: vec![7; 32],
+            },
+            ChannelMessage::PairingKey {
+                public_key: vec![0x30, 0x59, 1, 2],
+                nonce: vec![9; 16],
+            },
         ];
         for mensaje in mensajes {
             let bytes = mensaje.encode().expect("Debe codificar");
@@ -585,6 +620,23 @@ mod tests {
         assert_eq!(
             cuadro.encode().unwrap(),
             vec![0x31, 0, 0, 0, 1, 0x02, 0x80, 0x01, 0xE0, 0, 0, 0, 2, 0xFF, 0xD8]
+        );
+        let llave = ChannelMessage::PairingKey {
+            public_key: vec![0xAA],
+            nonce: vec![0xBB, 0xCC],
+        };
+        assert_eq!(
+            llave.encode().unwrap(),
+            vec![0x52, 0, 0, 0, 1, 0xAA, 0, 0, 0, 2, 0xBB, 0xCC]
+        );
+        assert_eq!(llave.channel(), ServiceChannel::SessionControl);
+        assert_eq!(
+            ChannelMessage::PairingCommit {
+                commitment: vec![1, 2]
+            }
+            .encode()
+            .unwrap(),
+            vec![0x51, 0, 0, 0, 2, 1, 2]
         );
         assert_eq!(
             ChannelMessage::decode(&[0x41, 1, 0, 0, 0, 0, 0, 0, 0xBB, 0x80, 3, 0, 0, 0, 0]),

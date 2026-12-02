@@ -77,6 +77,7 @@ data class AndroidConnectionUiState(
     val connectedDesktop: RemoteDeviceDescriptor? = null,
     val activeTransport: TransportType? = null,
     val pairingPin: Int? = null,
+    val pairingVerified: Boolean = false,
     val featureToggles: LinkFeatureToggles = LinkFeatureToggles(),
     val notifications: List<PhoneNotificationItem> = emptyList(),
     val clipboardText: String = "",
@@ -373,6 +374,7 @@ class AndroidConnectionViewModel(
                     connectedDesktop = null,
                     activeTransport = null,
                     pairingPin = null,
+                    pairingVerified = false,
                     musicModePeakLevel = 0f,
                     microphoneLevel = 0f,
                     linkTelemetry = LinkTelemetry(),
@@ -768,6 +770,7 @@ class AndroidConnectionViewModel(
                     connectedDesktop = desktop,
                     activeTransport = TransportType.USB_CABLE,
                     pairingPin = null,
+                    pairingVerified = false,
                     linkTelemetry = LinkTelemetry(signalQualityPercent = 100),
                     statusMessage = "Enlazado por cable USB; compara el PIN con el ordenador"
                 ).withLog(ActivityCategory.CONNECTION, "Enlace real abierto con ${desktop.deviceName}")
@@ -866,6 +869,16 @@ class AndroidConnectionViewModel(
                     state.copy(notifications = updated).withLog(ActivityCategory.NOTIFICATION, "Resolución recibida desde la PC")
                 }
             }
+            is DesktopLinkEvent.Paired -> {
+                _uiState.update { state ->
+                    state.copy(pairingPin = event.pairingPin, pairingVerified = true, statusMessage = "Emparejamiento verificado: compara el PIN con el ordenador")
+                        .withLog(ActivityCategory.CONNECTION, "Emparejamiento ECDH verificado")
+                }
+                linkForeground?.show(
+                    "Enlazado con el ordenador",
+                    "PIN verificado ${DisplayFormatters.pairingPin(event.pairingPin)} · cable USB. Toca para abrir la app."
+                )
+            }
             is DesktopLinkEvent.MusicModeRequested -> when {
                 !event.enabled && realMusicJob != null -> stopRealMusic("El ordenador detuvo Music Mode", notifyDesktop = false)
                 event.enabled && realMusicJob == null ->
@@ -889,6 +902,7 @@ class AndroidConnectionViewModel(
                         connectedDesktop = null,
                         activeTransport = null,
                         pairingPin = null,
+                        pairingVerified = false,
                         linkTelemetry = LinkTelemetry(),
                         featureToggles = LinkFeatureToggles(),
                         musicModePeakLevel = 0f,

@@ -12,12 +12,12 @@ Este documento controla el avance real del proyecto **UPIICSA-Connect**, detalla
 | :--- | :--- | :--- | :---: |
 | **Fase 1** | Cimientos, Gobernanza, Arquitectura Base, Tema UPIICSA y Contratos | **Completada** | **100%** |
 | **Fase 2** | Core Nativo Rust (Transporte Priorizado, Framing CRC32, Protocolo y DSP *Music Mode*) | **En Progreso (Core 0.3.0; binding JNA en escritorio y JNI en Android empaquetados en los instaladores; códecs Opus/H.264 pendientes)** | **90%** |
-| **Fase 3** | Conectividad Real USB (AOAv2/ADB) y Fallback Inalámbrico (Wi-Fi/Bluetooth) | **En Progreso (Enlace real TCP por cable USB con `adb reverse`, reensamblado y latidos en escritorio y Android, probado E2E en bucle local; saludo con versión de protocolo; Wi-Fi/mTLS, Bluetooth y AOAv2 pendientes)** | **65%** |
+| **Fase 3** | Conectividad Real USB (AOAv2/ADB) y Fallback Inalámbrico (Wi-Fi/Bluetooth) | **En Progreso (Enlace real TCP por cable USB con `adb reverse`, reensamblado y latidos, probado E2E en bucle local; versión de protocolo; emparejamiento ECDH + SAS con compromiso; Wi-Fi/mTLS, Bluetooth y AOAv2 pendientes)** | **72%** |
 | **Fase 4** | Resolución de Notificaciones y Portapapeles Bidireccional | **En Progreso (Portapapeles y notificaciones reales en GNU/Linux, Windows y Android con el enlace real; botones de acción en las notificaciones de GNU/Linux; en Android, compilado y probado en la JVM pero sin probar en un dispositivo; botones en los toasts de Windows pendientes)** | **82%** |
 | **Fase 5** | Music Mode y Cámara/Micrófono Virtual para Videollamadas | **En Progreso (Captura real en Android — audio interno, micrófono y cámara — por el protocolo v2; reproducción en la tarjeta de sonido de la PC; cámara y micrófono virtuales en GNU/Linux; sin probar en dispositivo; Windows virtual, rotación y Opus pendientes)** | **78%** |
 | **Fase 6** | Monitor Secundario (Tablet/Android), Pruebas Integrales E2E y Empaquetado | **En Progreso (CI en GNU/Linux, Windows y Android; liberación automatizada `.deb`/`.AppImage`/`.msi`/portables/APK firmado; drivers de pantalla y E2E con dispositivos pendientes)** | **45%** |
 
-**Avance Global (promedio simple de las 6 fases):** **77%** (antes 71%).
+**Avance Global (promedio simple de las 6 fases):** **78%** (antes 71%).
 
 ---
 
@@ -51,7 +51,7 @@ Este documento controla el avance real del proyecto **UPIICSA-Connect**, detalla
 - [x] *(IA-007)* El binario del core se empaqueta en los instaladores de escritorio (`appResources`) y `NativeCoreLoader` lo localiza en `compose.application.resources.dir`.
 - [ ] Códec Opus embebido y compresión H.264/HEVC por hardware para flujos de video de alta tasa de cuadros.
 
-### Fase 3: Conectividad Real USB y Wi-Fi / Bluetooth — **65% Completada**
+### Fase 3: Conectividad Real USB y Wi-Fi / Bluetooth — **72% Completada**
 - [x] Contrato `DeviceTransportOutboundPort` y adaptador `MultiChannelTransportAdapter` con fallback automático.
 - [x] Contrato de emparejamiento bidireccional (`DESKTOP_TO_MOBILE` y `MOBILE_TO_DESKTOP`) en modelos compartidos y UIs de control.
 - [x] *(IA-006)* `FrameStreamDecoder` (Rust): reensamblado de tramas desde lecturas parciales con resincronización ante basura o corrupción.
@@ -64,7 +64,8 @@ Este documento controla el avance real del proyecto **UPIICSA-Connect**, detalla
 - [x] *(IA-010)* Interruptor «Enlace real por cable USB» en Ajustes del escritorio, guardado en la configuración del usuario (la variable `UPIICSA_ENLACE` sigue teniendo prioridad).
 - [ ] Prueba manual con teléfono físico por USB (requiere dispositivo; no ejecutada).
 - [ ] `USB Accessory (AOAv2)` en Android como alternativa a ADB.
-- [ ] Descubrimiento mDNS/NSD en LAN Wi-Fi con cifrado TLS mutuo (mTLS) y emparejamiento por código PIN/QR criptográfico (ECDH + SAS).
+- [x] *(IA-014)* Emparejamiento criptográfico por comparación numérica: claves ECDH P-256 efímeras por sesión, **compromiso** SHA-256 del teléfono antes de conocer la clave del ordenador y código SAS de 6 dígitos con HMAC-SHA256 del secreto y la transcripción (`PairingHandshake`, mensajes `0x51`/`0x52` en Rust y Kotlin). El PIN CRC32 queda como provisional y se reemplaza al verificar; una clave que no coincide con su compromiso cierra el enlace. Pruebas: intercambio honesto, intermediario con claves propias (códigos distintos), clave cambiada (rechazo) y E2E en bucle local.
+- [ ] Descubrimiento mDNS/NSD en LAN Wi-Fi con cifrado TLS mutuo (mTLS) usando las claves verificadas, e identidad por instalación en Android Keystore para recordar equipos de confianza.
 - [ ] Canal de respaldo Bluetooth RFCOMM / L2CAP para control y notificaciones sin red Wi-Fi.
 - [x] *(IA-008)* Reensamblado de flujo y vigilancia de latidos (umbral de 3 s de `LinkSupervisorConfig`) integrados en los adaptadores reales; el cierre del enlace emite `PhoneEvent.LinkClosed` y finaliza la sesión.
 - [ ] Conmutación entre medios con `LinkSupervisor` (requiere los transportes Wi-Fi/Bluetooth).
@@ -142,7 +143,7 @@ Los 24 temas de documentación solicitados por el líder del proyecto (2026-12-0
 Pendiente para la sesión con teléfono conectado (no se usa emulador):
 
 - [ ] Instalar el APK debug (`adb install -r`) y abrir la app sin fallas (`adb logcat`).
-- [ ] Enlace real por USB: `adb reverse`, **Conectar** en ambos equipos, PIN igual en ambos, latidos y desconexión.
+- [ ] Enlace real por USB: `adb reverse`, **Conectar** en ambos equipos, PIN **verificado (ECDH)** igual en ambos, latidos y desconexión.
 - [ ] Acceso a notificaciones: caso denegado (tarjeta y botón) y concedido (espejo, respuesta en línea, marcar leída, descartar desde la PC).
 - [ ] Portapapeles en ambos sentidos, relectura al volver a primer plano y botón «Enviar portapapeles del teléfono».
 - [ ] Permisos: conceder, negar una vez, negar permanentemente (tarjeta y «Abrir ajustes de la app») para cámara/micrófono y notificaciones (Android 13+).
@@ -160,7 +161,7 @@ Ordena los entregables aún sin marcar (`[ ]`) en versiones incrementales. Cada 
 | **v0.1.0-alpha** *(liberada en IA-007)* | 2, 6 | Binding JNI en Android, core nativo empaquetado, CI y liberación automatizada multiplataforma, APK firmado. | `JniRustCoreBridge`, `NativeCoreLoader`, `desktopApp/build.gradle.kts`, `.github/workflows/*` | CI en verde; artefactos publicados con `SHA256SUMS.txt`. |
 | **v0.2.0** *(código completo en IA-008 e IA-010; falta la prueba con teléfono físico)* | 3 | Enlace real por TCP: servidor en escritorio, túnel USB con `adb reverse`, cliente en Android; reensamblado y latidos *(hecho)*; saludo con versión de protocolo *(hecho en IA-010)*; prueba con teléfono físico *(pendiente)*. El descubrimiento mDNS/NSD en LAN se mueve a v0.4.0 para no exponer el puerto sin mTLS. | `DeviceTransportOutboundPort` (nuevo `TcpLinkServerAdapter`, `AdbReverseTunnelAdapter`), `PhoneEventStreamOutboundPort` (`SocketPhoneEventStreamAdapter`), `AndroidDeviceRepository` (+ `AndroidSocketLinkRepository`) | Prueba E2E en bucle local JVM (escritorio + cliente que actúa como teléfono): saludo, PIN, latidos, notificación, respuesta, portapapeles y desconexión; prueba manual con teléfono físico por USB. |
 | **v0.3.0** *(escritorio en IA-009, Android en IA-010; falta validar en dispositivo)* | 4 | Portapapeles real (`wl-clipboard`/`xclip`, Win32 vía JNA, `ClipboardManager`) y notificaciones reales (D-Bus `org.freedesktop.Notifications`, toasts WinRT, `NotificationListenerService` + `RemoteInput`/`PendingIntent`). | `OsClipboardOutboundPort`, `OsNotificationOutboundPort` (adaptadores Linux y Windows), `AndroidNotificationBridgeRepository` | Pruebas con ejecutor de procesos simulado; viaje de ida y vuelta real del portapapeles en GNU/Linux y en el runner Windows; validación manual en dispositivo físico. |
-| **v0.4.0** | 3 (seguridad) | Emparejamiento criptográfico ECDH + SAS (sustituye el PIN CRC32 dummy), mTLS sobre TCP, escucha en LAN Wi-Fi con descubrimiento mDNS/NSD, identificador por instalación en Android Keystore, respaldo Bluetooth RFCOMM/L2CAP. | `pairing.rs`, `RustCoreBridgeContract`, `AndroidPairingRepository`, adaptadores de transporte | Vectores de prueba del intercambio en Rust y Kotlin; rechazo de pares no emparejados; prueba manual Bluetooth con dispositivo. |
+| **v0.4.0** *(ECDH + SAS hecho en IA-014)* | 3 (seguridad) | Emparejamiento criptográfico ECDH + SAS (sustituye el PIN CRC32 dummy) *(hecho)*, mTLS sobre TCP, escucha en LAN Wi-Fi con descubrimiento mDNS/NSD, identificador por instalación en Android Keystore, respaldo Bluetooth RFCOMM/L2CAP. | `pairing.rs`, `RustCoreBridgeContract`, `AndroidPairingRepository`, adaptadores de transporte | Vectores de prueba del intercambio en Rust y Kotlin; rechazo de pares no emparejados; prueba manual Bluetooth con dispositivo. |
 | **v0.5.0** *(reproducción en escritorio hecha en IA-009)* | 5 | *Music Mode* real (`AudioPlaybackCaptureConfiguration` en Android; reproducción PipeWire/`javax.sound` y WASAPI en escritorio), códec Opus, cámara/micrófono virtual (`v4l2loopback` + nodo PipeWire; fuente virtual MediaFoundation). | `OsAudioSinkOutboundPort`, `OsVirtualCameraMicOutboundPort`, `AndroidMediaStreamRepository`, `signal_dsp.rs` | Reproducción audible del tono del simulador; latencia medida con `PcmJitterBuffer`; dispositivo `/dev/video*` visible en GNU/Linux. |
 | **v0.6.0** | 6 | Monitor secundario real (EVDI / PipeWire ScreenCast en GNU/Linux; IddCx + Desktop Duplication en Windows), codificación H.264/HEVC por hardware, decodificación `MediaCodec` a pantalla completa y retorno táctil/lápiz. | `OsVirtualDisplayOutboundPort`, `AndroidMediaStreamRepository` | Cuadros a 60 fps en tablet física; latencia extremo a extremo < 50 ms por USB. |
 | **v1.0.0** | 6 | Pruebas E2E con dispositivos físicos, R8/minificación del APK, firma de código del `.msi`, publicación del `.AppImage` con actualización delta y revisión completa de seguridad. | Todos | Lista de verificación E2E firmada por el equipo; liberación estable (no *pre-release*). |

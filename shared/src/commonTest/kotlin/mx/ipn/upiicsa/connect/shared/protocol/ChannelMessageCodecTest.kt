@@ -29,7 +29,9 @@ class ChannelMessageCodecTest {
             ChannelMessage.HandshakeHello(ConnectionDirection.MOBILE_TO_DESKTOP, "Pixel 8 Pro", 482_913),
             ChannelMessage.Heartbeat(1_700_000_000_123L),
             ChannelMessage.AudioPcmChunk(AudioStreamKind.MUSIC_MODE, 9, 48_000, 2, byteArrayOf(0, 1, 2, 3, 4, 5, 6, 7)),
-            ChannelMessage.VideoFrame(3, 1280, 720, byteArrayOf(-1, -40, -1, -39))
+            ChannelMessage.VideoFrame(3, 1280, 720, byteArrayOf(-1, -40, -1, -39)),
+            ChannelMessage.PairingCommit(ByteArray(32) { 7 }),
+            ChannelMessage.PairingKey(byteArrayOf(0x30, 0x59, 1, 2), ByteArray(16) { 9 })
         )
         for (mensaje in mensajes) {
             assertEquals(mensaje, ChannelMessageCodec.decode(ChannelMessageCodec.encode(mensaje)))
@@ -83,6 +85,11 @@ class ChannelMessageCodecTest {
                 ChannelMessageCodec.decode(byteArrayOf(0x31, 0, 0, 0, 1, 0, 1, 0, 1, -1, -1, -1, -1))
             }.kind
         )
+        assertContentEquals(
+            byteArrayOf(0x52, 0, 0, 0, 1, 0xAA.toByte(), 0, 0, 0, 2, 0xBB.toByte(), 0xCC.toByte()),
+            ChannelMessageCodec.encode(ChannelMessage.PairingKey(byteArrayOf(0xAA.toByte()), byteArrayOf(0xBB.toByte(), 0xCC.toByte())))
+        )
+        assertContentEquals(byteArrayOf(0x51, 0, 0, 0, 2, 1, 2), ChannelMessageCodec.encode(ChannelMessage.PairingCommit(byteArrayOf(1, 2))))
         assertEquals(2, ChannelMessageCodec.PROTOCOL_VERSION)
     }
 

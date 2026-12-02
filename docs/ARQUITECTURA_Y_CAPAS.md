@@ -203,6 +203,8 @@ Primer byte = etiqueta; textos UTF-8 con prefijo `u16`; booleanos estrictos 0/1;
 | `0x40` | Music Mode + ganancia en milésimas (orden en ambos sentidos) | 5 |
 | `0x41` | Bloque PCM 16 bits LE: flujo (1 Music Mode → canal 5, 2 micrófono → canal 4), secuencia `u32`, frecuencia `u32`, canales `u8` (1–2), muestras con prefijo `u32` (máx. 4 MiB) *(v2)* | 5 / 4 |
 | `0x50` | Saludo de enlace (dirección, nombre, PIN, versión de protocolo `u16`; actual: **2**) | 6 |
+| `0x51` | Compromiso de emparejamiento del teléfono: SHA-256 (32 bytes, prefijo `u32`) de su clave pública y su nonce *(v2)* | 6 |
+| `0x52` | Clave pública ECDH P-256 (X.509) y nonce de 16 bytes, ambos con prefijo `u32` *(v2)* | 6 |
 | `0x60` | Latido con marca de tiempo | 6 |
 
 ### 5.3 Enlace TCP (`shared/src/jvmCommonMain/.../link/FrameSocketChannel.kt`)

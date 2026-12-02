@@ -11,7 +11,7 @@ En cumplimiento de las reglas de transparencia del proyecto, todo contrato tempo
 | Archivo | Símbolo / Función | Qué Simula / Dato Hardcodeado | Reemplazo en Fase Futura |
 | :--- | :--- | :--- | :--- |
 | `core-rust/src/ffi_bridge.rs` | `upiicsa_probe_usb_device` | Simula la detección de un dispositivo Android por cable USB (`1` si el parámetro `simulate_usb_attached != 0`) en lugar de consultar `libusb` o el demonio ADB real. | Fase 3: Detección real de interfaces USB AOAv2 (`0x18D1`) y sockets locales ADB. |
-| `core-rust/src/pairing.rs` | `derive_pairing_pin` | PIN de 6 dígitos **no criptográfico**: CRC32 de los identificadores ordenados de ambos equipos + nonce de 30 s. Sirve para validar el flujo visual de emparejamiento. | Fase 3: Intercambio ECDH + mTLS y verificación SAS (Short Authentication String) derivada del secreto compartido. |
+| `core-rust/src/pairing.rs` | `derive_pairing_pin` | PIN de 6 dígitos **no criptográfico**: CRC32 de los identificadores ordenados de ambos equipos + nonce de 30 s. Sirve para validar el flujo visual de emparejamiento. | **Sustituido con el enlace real (IA-014):** el PIN CRC32 queda solo como PIN **provisional** del modo simulado y de los primeros milisegundos del enlace; con el enlace real ambos equipos lo reemplazan por el código SAS de `PairingHandshake` (ECDH P-256 + compromiso). Pendiente: mTLS. |
 
 ---
 

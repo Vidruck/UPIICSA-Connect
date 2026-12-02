@@ -7,15 +7,16 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import mx.ipn.upiicsa.connect.desktop.domain.PhoneEvent
 import mx.ipn.upiicsa.connect.desktop.ports.outbound.PhoneEventStreamOutboundPort
+import mx.ipn.upiicsa.connect.shared.link.DesktopPairing
 import mx.ipn.upiicsa.connect.shared.link.UpiicsaLinkDefaults
 import mx.ipn.upiicsa.connect.shared.model.PhoneNotificationItem
 import mx.ipn.upiicsa.connect.shared.model.RemoteDeviceDescriptor
 import mx.ipn.upiicsa.connect.shared.model.TransportType
 import mx.ipn.upiicsa.connect.shared.protocol.AudioStreamKind
 import mx.ipn.upiicsa.connect.shared.protocol.ChannelMessage
-import mx.ipn.upiicsa.connect.shared.protocol.PcmConversions
 import mx.ipn.upiicsa.connect.shared.protocol.ChannelMessageCodec
 import mx.ipn.upiicsa.connect.shared.protocol.ContentOrigin
+import mx.ipn.upiicsa.connect.shared.protocol.PcmConversions
 import java.io.IOException
 import java.time.Instant
 import java.time.ZoneId
@@ -44,6 +45,7 @@ class SocketPhoneEventStreamAdapter(
             send(PhoneEvent.LinkClosed("No hay un teléfono conectado al servidor TCP"))
             return@channelFlow
         }
+        val pairing = DesktopPairing()
         val lastInbound = AtomicLong(clock())
         val closeReason = AtomicReference("El teléfono cerró la conexión")
         val heartbeats = launch {
@@ -70,6 +72,26 @@ class SocketPhoneEventStreamAdapter(
                         "ordenador v${ChannelMessageCodec.PROTOCOL_VERSION}); actualice ambas apps"
                 )
                 link.close()
+            } else if (message is ChannelMessage.PairingCommit) {
+                val reply = pairing.onCommit(message)
+                if (reply == null) {
+                    closeReason.set("Emparejamiento rechazado: compromiso inválido o repetido")
+                    link.close()
+                } else {
+                    try {
+                        link.send(reply)
+                    } catch (error: IOException) {
+                        link.close()
+                    }
+                }
+            } else if (message is ChannelMessage.PairingKey) {
+                val pin = pairing.onPhoneKey(message)
+                if (pin == null) {
+                    closeReason.set("Emparejamiento rechazado: la clave del teléfono no coincide con su compromiso (posible intermediario)")
+                    link.close()
+                } else {
+                    send(PhoneEvent.PairingVerified(pin))
+                }
             } else {
                 toPhoneEvent(message)?.let { send(it) }
             }

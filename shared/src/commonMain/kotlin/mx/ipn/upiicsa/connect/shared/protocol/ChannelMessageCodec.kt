@@ -129,6 +129,39 @@ sealed class ChannelMessage {
     }
 
     /**
+     * Compromiso del teléfono: SHA-256 de su clave pública y su nonce, enviado antes de conocer la clave del ordenador.
+     */
+    class PairingCommit(val commitment: ByteArray) : ChannelMessage() {
+
+        /**
+         * Igualdad por contenido.
+         */
+        override fun equals(other: Any?): Boolean = other is PairingCommit && commitment.contentEquals(other.commitment)
+
+        /**
+         * Código hash coherente con [equals].
+         */
+        override fun hashCode(): Int = commitment.contentHashCode()
+    }
+
+    /**
+     * Clave pública ECDH P-256 (X.509) y nonce aleatorio de un extremo.
+     */
+    class PairingKey(val publicKey: ByteArray, val nonce: ByteArray) : ChannelMessage() {
+
+        /**
+         * Igualdad por contenido.
+         */
+        override fun equals(other: Any?): Boolean =
+            other is PairingKey && publicKey.contentEquals(other.publicKey) && nonce.contentEquals(other.nonce)
+
+        /**
+         * Código hash coherente con [equals].
+         */
+        override fun hashCode(): Int = publicKey.contentHashCode() * 31 + nonce.contentHashCode()
+    }
+
+    /**
      * Canal lógico por el que debe enviarse el mensaje.
      */
     val channel: ServiceChannel
@@ -138,7 +171,7 @@ sealed class ChannelMessage {
             is CameraMicCommand, is VideoFrame -> ServiceChannel.WEBCAM_MIC_STREAM
             is MusicModeCommand -> ServiceChannel.MUSIC_MODE_AUDIO
             is AudioPcmChunk -> if (stream == AudioStreamKind.MUSIC_MODE) ServiceChannel.MUSIC_MODE_AUDIO else ServiceChannel.WEBCAM_MIC_STREAM
-            is HandshakeHello, is Heartbeat -> ServiceChannel.SESSION_CONTROL
+            is HandshakeHello, is Heartbeat, is PairingCommit, is PairingKey -> ServiceChannel.SESSION_CONTROL
         }
 
     companion object {
@@ -197,6 +230,8 @@ object ChannelMessageCodec {
     private const val TAG_MUSIC_MODE_COMMAND = 0x40
     private const val TAG_AUDIO_PCM_CHUNK = 0x41
     private const val TAG_HANDSHAKE_HELLO = 0x50
+    private const val TAG_PAIRING_COMMIT = 0x51
+    private const val TAG_PAIRING_KEY = 0x52
     private const val TAG_HEARTBEAT = 0x60
     private const val MAX_TEXT_BYTES = 0xFFFF
 
@@ -270,6 +305,15 @@ object ChannelMessageCodec {
                 out.u16(message.height.coerceIn(0, 0xFFFF))
                 out.blob(message.jpeg)
             }
+            is ChannelMessage.PairingCommit -> {
+                out.byte(TAG_PAIRING_COMMIT)
+                out.blob(message.commitment)
+            }
+            is ChannelMessage.PairingKey -> {
+                out.byte(TAG_PAIRING_KEY)
+                out.blob(message.publicKey)
+                out.blob(message.nonce)
+            }
         }
         return out.toByteArray()
     }
@@ -319,6 +363,8 @@ object ChannelMessageCodec {
                 ChannelMessage.AudioPcmChunk(stream, sequence, sampleRate, channels, reader.blob())
             }
             TAG_VIDEO_FRAME -> ChannelMessage.VideoFrame(reader.u32(), reader.u16(), reader.u16(), reader.blob())
+            TAG_PAIRING_COMMIT -> ChannelMessage.PairingCommit(reader.blob())
+            TAG_PAIRING_KEY -> ChannelMessage.PairingKey(reader.blob(), reader.blob())
             else -> throw ChannelProtocolException(ProtocolErrorKind.UNKNOWN_TAG)
         }
         reader.finish()

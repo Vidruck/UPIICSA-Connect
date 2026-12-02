@@ -21,6 +21,7 @@ data class DesktopSessionState(
     val activeDevice: RemoteDeviceDescriptor? = null,
     val activeTransport: TransportType? = null,
     val pairingPin: Int? = null,
+    val pairingVerified: Boolean = false,
     val featureToggles: LinkFeatureToggles = LinkFeatureToggles(),
     val notifications: List<PhoneNotificationItem> = emptyList(),
     val sharedClipboardText: String = "",
@@ -95,10 +96,19 @@ class DesktopSessionAggregate(
             activeDevice = device,
             activeTransport = selectedTransport,
             pairingPin = pairingPin,
+            pairingVerified = false,
             linkTelemetry = LinkTelemetry(),
             mediaTelemetry = MediaTelemetry(),
             statusMessage = "Conectado con ${device.deviceName} vía ${selectedTransport.displayLabel}"
         )
+        return currentState
+    }
+
+    /**
+     * Sustituye el PIN provisional por el código SAS verificado criptográficamente.
+     */
+    fun confirmPairing(pin: Int): DesktopSessionState {
+        currentState = currentState.copy(pairingPin = pin, pairingVerified = true)
         return currentState
     }
 
@@ -119,6 +129,7 @@ class DesktopSessionAggregate(
             activeDevice = null,
             activeTransport = null,
             pairingPin = null,
+            pairingVerified = false,
             featureToggles = currentState.featureToggles.copy(
                 secondaryDisplay = currentState.featureToggles.secondaryDisplay.copy(enabled = false),
                 remoteCameraMic = currentState.featureToggles.remoteCameraMic.copy(

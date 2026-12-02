@@ -242,7 +242,11 @@ private fun TarjetaHeroeSesion(controller: DesktopPanelController, session: Desk
                         Text("PIN de emparejamiento", style = MaterialTheme.typography.labelLarge)
                         PairingPinDisplay(pin = session.pairingPin)
                         Text(
-                            text = "Debe coincidir con el del teléfono",
+                            text = if (session.pairingVerified) {
+                                "Verificado con ECDH: debe coincidir con el del teléfono"
+                            } else {
+                                "Debe coincidir con el del teléfono"
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
