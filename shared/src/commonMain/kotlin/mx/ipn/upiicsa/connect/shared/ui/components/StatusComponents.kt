@@ -30,6 +30,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -217,13 +219,15 @@ fun MetricTile(
 }
 
 /**
- * Muestra un PIN de emparejamiento de 6 dígitos en casillas grandes y legibles.
+ * Muestra un PIN de emparejamiento de 6 dígitos en casillas grandes y legibles; los lectores de pantalla lo leen dígito
+ * por dígito como un solo elemento.
  */
 @Composable
 fun PairingPinDisplay(pin: Int?, modifier: Modifier = Modifier) {
     val digits = pin?.let { DisplayFormatters.pairingPin(it).replace(" ", "") } ?: "------"
+    val spoken = pin?.let { "PIN de emparejamiento: ${digits.toList().joinToString(" ")}" } ?: "PIN de emparejamiento aún no disponible"
     Row(
-        modifier = modifier,
+        modifier = modifier.clearAndSetSemantics { contentDescription = spoken },
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {

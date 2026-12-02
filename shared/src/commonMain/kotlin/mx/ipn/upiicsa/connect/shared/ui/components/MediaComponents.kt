@@ -28,6 +28,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -49,7 +53,8 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 /**
- * Medidor de nivel de audio en barras (verde -> oro -> guinda) animado hacia el nivel normalizado recibido.
+ * Medidor de nivel de audio en barras (verde -> oro -> guinda) animado hacia el nivel normalizado recibido; expone el
+ * porcentaje como barra de progreso para los lectores de pantalla.
  */
 @Composable
 fun AudioLevelMeter(
@@ -70,6 +75,10 @@ fun AudioLevelMeter(
         modifier = modifier
             .fillMaxWidth()
             .height(height)
+            .semantics {
+                contentDescription = "Nivel de audio ${(level.coerceIn(0f, 1f) * 100).toInt()} %"
+                progressBarRangeInfo = ProgressBarRangeInfo(level.coerceIn(0f, 1f), 0f..1f)
+            }
     ) {
         val gap = size.width * 0.012f
         val barWidth = (size.width - gap * (bars - 1)) / bars
