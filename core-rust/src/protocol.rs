@@ -3,8 +3,11 @@ use crate::transport::ServiceChannel;
 /// Longitud máxima en bytes de un texto codificado dentro de un mensaje (prefijo u16).
 pub const MAX_TEXT_BYTES: usize = u16::MAX as usize;
 
+/// Longitud máxima de un bloque binario (audio o video) dentro de un mensaje; coincide con el límite de la trama.
+pub const MAX_BLOB_BYTES: usize = 4 * 1024 * 1024;
+
 /// Versión del formato de mensajes; viaja en `HandshakeHello` y ambos extremos deben coincidir para continuar.
-pub const PROTOCOL_VERSION: u16 = 1;
+pub const PROTOCOL_VERSION: u16 = 2;
 
 /// Origen de un contenido sincronizado entre el ordenador y el teléfono.
 #[repr(u8)]
@@ -20,6 +23,14 @@ pub enum ContentOrigin {
 pub enum LinkDirection {
     DesktopToMobile = 1,
     MobileToDesktop = 2,
+}
+
+/// Flujo de audio al que pertenece un bloque PCM.
+#[repr(u8)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AudioStreamKind {
+    MusicMode = 1,
+    Microphone = 2,
 }
 
 /// Mensajes de aplicación tipados que viajan dentro de la carga útil de una `UpiicsaFrame`.
@@ -65,6 +76,19 @@ pub enum ChannelMessage {
     Heartbeat {
         timestamp_ms: u64,
     },
+    AudioPcmChunk {
+        stream: AudioStreamKind,
+        sequence: u32,
+        sample_rate_hz: u32,
+        channels: u8,
+        pcm: Vec<u8>,
+    },
+    VideoFrame {
+        sequence: u32,
+        width: u16,
+        height: u16,
+        jpeg: Vec<u8>,
+    },
 }
 
 /// Errores de codificación o decodificación de mensajes de aplicación.
@@ -87,7 +111,9 @@ mod tag {
     pub const NOTIFICATION_POSTED: u8 = 0x13;
     pub const CLIPBOARD_TEXT: u8 = 0x20;
     pub const CAMERA_MIC_COMMAND: u8 = 0x30;
+    pub const VIDEO_FRAME: u8 = 0x31;
     pub const MUSIC_MODE_COMMAND: u8 = 0x40;
+    pub const AUDIO_PCM_CHUNK: u8 = 0x41;
     pub const HANDSHAKE_HELLO: u8 = 0x50;
     pub const HEARTBEAT: u8 = 0x60;
 }
@@ -101,8 +127,14 @@ impl ChannelMessage {
             | Self::NotificationDismiss { .. }
             | Self::NotificationPosted { .. } => ServiceChannel::NotificationResolution,
             Self::ClipboardText { .. } => ServiceChannel::ClipboardSync,
-            Self::CameraMicCommand { .. } => ServiceChannel::WebcamMicStream,
+            Self::CameraMicCommand { .. } | Self::VideoFrame { .. } => {
+                ServiceChannel::WebcamMicStream
+            }
             Self::MusicModeCommand { .. } => ServiceChannel::MusicModeAudio,
+            Self::AudioPcmChunk { stream, .. } => match stream {
+                AudioStreamKind::MusicMode => ServiceChannel::MusicModeAudio,
+                AudioStreamKind::Microphone => ServiceChannel::WebcamMicStream,
+            },
             Self::HandshakeHello { .. } | Self::Heartbeat { .. } => ServiceChannel::SessionControl,
         }
     }
@@ -182,6 +214,34 @@ impl ChannelMessage {
                 out.push(tag::HEARTBEAT);
                 out.extend_from_slice(&timestamp_ms.to_be_bytes());
             }
+            Self::AudioPcmChunk {
+                stream,
+                sequence,
+                sample_rate_hz,
+                channels,
+                pcm,
+            } => {
+                out.reserve(pcm.len() + 16);
+                out.push(tag::AUDIO_PCM_CHUNK);
+                out.push(*stream as u8);
+                out.extend_from_slice(&sequence.to_be_bytes());
+                out.extend_from_slice(&sample_rate_hz.to_be_bytes());
+                out.push(*channels);
+                write_blob(&mut out, pcm)?;
+            }
+            Self::VideoFrame {
+                sequence,
+                width,
+                height,
+                jpeg,
+            } => {
+                out.reserve(jpeg.len() + 16);
+                out.push(tag::VIDEO_FRAME);
+                out.extend_from_slice(&sequence.to_be_bytes());
+                out.extend_from_slice(&width.to_be_bytes());
+                out.extend_from_slice(&height.to_be_bytes());
+                write_blob(&mut out, jpeg)?;
+            }
         }
         Ok(out)
     }
@@ -245,6 +305,32 @@ impl ChannelMessage {
             tag::HEARTBEAT => Self::Heartbeat {
                 timestamp_ms: reader.u64()?,
             },
+            tag::AUDIO_PCM_CHUNK => {
+                let stream = match reader.u8()? {
+                    1 => AudioStreamKind::MusicMode,
+                    2 => AudioStreamKind::Microphone,
+                    _ => return Err(ProtocolError::InvalidEnumValue),
+                };
+                let sequence = reader.u32()?;
+                let sample_rate_hz = reader.u32()?;
+                let channels = match reader.u8()? {
+                    count @ (1 | 2) => count,
+                    _ => return Err(ProtocolError::InvalidEnumValue),
+                };
+                Self::AudioPcmChunk {
+                    stream,
+                    sequence,
+                    sample_rate_hz,
+                    channels,
+                    pcm: reader.blob()?,
+                }
+            }
+            tag::VIDEO_FRAME => Self::VideoFrame {
+                sequence: reader.u32()?,
+                width: reader.u16()?,
+                height: reader.u16()?,
+                jpeg: reader.blob()?,
+            },
             _ => return Err(ProtocolError::UnknownTag),
         };
         reader.finish()?;
@@ -259,6 +345,16 @@ fn write_text(out: &mut Vec<u8>, text: &str) -> Result<(), ProtocolError> {
         return Err(ProtocolError::TextTooLong);
     }
     out.extend_from_slice(&(bytes.len() as u16).to_be_bytes());
+    out.extend_from_slice(bytes);
+    Ok(())
+}
+
+/// Escribe un bloque binario precedido por su longitud en u32 big-endian (acotado por el límite de la trama).
+fn write_blob(out: &mut Vec<u8>, bytes: &[u8]) -> Result<(), ProtocolError> {
+    if bytes.len() > MAX_BLOB_BYTES {
+        return Err(ProtocolError::TextTooLong);
+    }
+    out.extend_from_slice(&(bytes.len() as u32).to_be_bytes());
     out.extend_from_slice(bytes);
     Ok(())
 }
@@ -330,6 +426,15 @@ impl<'a> ByteReader<'a> {
         String::from_utf8(raw.to_vec()).map_err(|_| ProtocolError::InvalidUtf8)
     }
 
+    /// Lee un bloque binario prefijado por longitud u32 sin exceder [`MAX_BLOB_BYTES`].
+    fn blob(&mut self) -> Result<Vec<u8>, ProtocolError> {
+        let len = self.u32()? as usize;
+        if len > MAX_BLOB_BYTES {
+            return Err(ProtocolError::TextTooLong);
+        }
+        Ok(self.take(len)?.to_vec())
+    }
+
     /// Verifica que no queden bytes sin consumir al terminar la decodificación.
     fn finish(&self) -> Result<(), ProtocolError> {
         if self.position == self.bytes.len() {
@@ -388,6 +493,19 @@ mod tests {
             ChannelMessage::Heartbeat {
                 timestamp_ms: 1_700_000_000_123,
             },
+            ChannelMessage::AudioPcmChunk {
+                stream: AudioStreamKind::MusicMode,
+                sequence: 9,
+                sample_rate_hz: 48_000,
+                channels: 2,
+                pcm: vec![0, 1, 2, 3, 4, 5, 6, 7],
+            },
+            ChannelMessage::VideoFrame {
+                sequence: 3,
+                width: 1280,
+                height: 720,
+                jpeg: vec![0xFF, 0xD8, 0xFF, 0xD9],
+            },
         ];
         for mensaje in mensajes {
             let bytes = mensaje.encode().expect("Debe codificar");
@@ -440,6 +558,41 @@ mod tests {
                 0x13, 0, 2, b'n', b'1', 0, 2, b'W', b'a', 0, 1, b'w', 0, 2, b'A', b'l', 0, 2, b'H',
                 b'i', 1
             ]
+        );
+    }
+
+    /// Fija los vectores binarios de los mensajes multimedia compartidos con las pruebas Kotlin (protocolo v2).
+    #[test]
+    fn prueba_vectores_multimedia_compartidos_con_kotlin() {
+        let audio = ChannelMessage::AudioPcmChunk {
+            stream: AudioStreamKind::Microphone,
+            sequence: 7,
+            sample_rate_hz: 48_000,
+            channels: 1,
+            pcm: vec![1, 2, 3, 4],
+        };
+        assert_eq!(
+            audio.encode().unwrap(),
+            vec![0x41, 2, 0, 0, 0, 7, 0, 0, 0xBB, 0x80, 1, 0, 0, 0, 4, 1, 2, 3, 4]
+        );
+        assert_eq!(audio.channel(), ServiceChannel::WebcamMicStream);
+        let cuadro = ChannelMessage::VideoFrame {
+            sequence: 1,
+            width: 640,
+            height: 480,
+            jpeg: vec![0xFF, 0xD8],
+        };
+        assert_eq!(
+            cuadro.encode().unwrap(),
+            vec![0x31, 0, 0, 0, 1, 0x02, 0x80, 0x01, 0xE0, 0, 0, 0, 2, 0xFF, 0xD8]
+        );
+        assert_eq!(
+            ChannelMessage::decode(&[0x41, 1, 0, 0, 0, 0, 0, 0, 0xBB, 0x80, 3, 0, 0, 0, 0]),
+            Err(ProtocolError::InvalidEnumValue)
+        );
+        assert_eq!(
+            ChannelMessage::decode(&[0x31, 0, 0, 0, 1, 0, 1, 0, 1, 0xFF, 0xFF, 0xFF, 0xFF]),
+            Err(ProtocolError::TextTooLong)
         );
     }
 

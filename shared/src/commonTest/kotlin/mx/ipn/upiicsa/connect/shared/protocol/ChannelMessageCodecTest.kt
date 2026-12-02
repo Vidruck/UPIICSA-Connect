@@ -27,7 +27,9 @@ class ChannelMessageCodecTest {
             ChannelMessage.CameraMicCommand(cameraEnabled = true, microphoneEnabled = false, useBackCamera = true),
             ChannelMessage.MusicModeCommand(enabled = true, gainMilli = 1150),
             ChannelMessage.HandshakeHello(ConnectionDirection.MOBILE_TO_DESKTOP, "Pixel 8 Pro", 482_913),
-            ChannelMessage.Heartbeat(1_700_000_000_123L)
+            ChannelMessage.Heartbeat(1_700_000_000_123L),
+            ChannelMessage.AudioPcmChunk(AudioStreamKind.MUSIC_MODE, 9, 48_000, 2, byteArrayOf(0, 1, 2, 3, 4, 5, 6, 7)),
+            ChannelMessage.VideoFrame(3, 1280, 720, byteArrayOf(-1, -40, -1, -39))
         )
         for (mensaje in mensajes) {
             assertEquals(mensaje, ChannelMessageCodec.decode(ChannelMessageCodec.encode(mensaje)))
@@ -50,6 +52,38 @@ class ChannelMessageCodecTest {
         assertContentEquals(esperado, aviso)
         val saludo = ChannelMessageCodec.encode(ChannelMessage.HandshakeHello(ConnectionDirection.MOBILE_TO_DESKTOP, "Px", 482_913, 1))
         assertContentEquals(byteArrayOf(0x50, 2, 0, 2, 'P'.code.toByte(), 'x'.code.toByte(), 0, 0x07, 0x5E, 0x61, 0, 1), saludo)
+    }
+
+    /**
+     * Verifica los vectores multimedia fijados en la prueba Rust `prueba_vectores_multimedia_compartidos_con_kotlin`.
+     */
+    @Test
+    fun vectoresMultimediaCompartidosConRust() {
+        val audio = ChannelMessage.AudioPcmChunk(AudioStreamKind.MICROPHONE, 7, 48_000, 1, byteArrayOf(1, 2, 3, 4))
+        assertContentEquals(
+            byteArrayOf(0x41, 2, 0, 0, 0, 7, 0, 0, 0xBB.toByte(), 0x80.toByte(), 1, 0, 0, 0, 4, 1, 2, 3, 4),
+            ChannelMessageCodec.encode(audio)
+        )
+        assertEquals(ServiceChannel.WEBCAM_MIC_STREAM, audio.channel)
+        assertEquals(audio, ChannelMessageCodec.decode(ChannelMessageCodec.encode(audio)))
+        val cuadro = ChannelMessage.VideoFrame(1, 640, 480, byteArrayOf(0xFF.toByte(), 0xD8.toByte()))
+        assertContentEquals(
+            byteArrayOf(0x31, 0, 0, 0, 1, 0x02, 0x80.toByte(), 0x01, 0xE0.toByte(), 0, 0, 0, 2, 0xFF.toByte(), 0xD8.toByte()),
+            ChannelMessageCodec.encode(cuadro)
+        )
+        assertEquals(
+            ProtocolErrorKind.INVALID_ENUM_VALUE,
+            assertFailsWith<ChannelProtocolException> {
+                ChannelMessageCodec.decode(byteArrayOf(0x41, 1, 0, 0, 0, 0, 0, 0, 0xBB.toByte(), 0x80.toByte(), 3, 0, 0, 0, 0))
+            }.kind
+        )
+        assertEquals(
+            ProtocolErrorKind.TEXT_TOO_LONG,
+            assertFailsWith<ChannelProtocolException> {
+                ChannelMessageCodec.decode(byteArrayOf(0x31, 0, 0, 0, 1, 0, 1, 0, 1, -1, -1, -1, -1))
+            }.kind
+        )
+        assertEquals(2, ChannelMessageCodec.PROTOCOL_VERSION)
     }
 
     /**

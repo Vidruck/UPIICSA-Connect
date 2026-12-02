@@ -95,10 +95,10 @@ class AndroidSocketLinkRepositoryTest {
                 val accepted = async(Dispatchers.IO) { server.accept() }
                 assertNull(repository.connect(ConnectionDirection.MOBILE_TO_DESKTOP, deviceName = "Pixel de prueba"))
                 val desktop = FrameSocketChannel(accepted.await(), core, TransportType.USB_CABLE)
-                desktop.send(ChannelMessage.HandshakeHello(ConnectionDirection.MOBILE_TO_DESKTOP, "PC futura", 123_456, protocolVersion = 2))
+                desktop.send(ChannelMessage.HandshakeHello(ConnectionDirection.MOBILE_TO_DESKTOP, "PC futura", 123_456, protocolVersion = 99))
                 val events = repository.events().toList()
                 val closed = events.single() as DesktopLinkEvent.Closed
-                assertTrue(closed.reason.startsWith("Versión de protocolo incompatible (ordenador v2"))
+                assertTrue(closed.reason.startsWith("Versión de protocolo incompatible (ordenador v99"))
                 assertFalse(repository.isConnected)
                 desktop.close()
             }

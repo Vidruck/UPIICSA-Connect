@@ -247,9 +247,22 @@ class DesktopConnectionService(
         enableCamera: Boolean,
         enableMicrophone: Boolean,
         useBackCamera: Boolean
+    ): DesktopSessionState = applyCameraAndMic(enableCamera, enableMicrophone, useBackCamera, notifyPhone = true)
+
+    /**
+     * Abre o cierra los dispositivos virtuales y actualiza la sesión; `notifyPhone` es falso cuando la orden vino del
+     * propio teléfono (evita el eco).
+     */
+    private suspend fun applyCameraAndMic(
+        enableCamera: Boolean,
+        enableMicrophone: Boolean,
+        useBackCamera: Boolean,
+        notifyPhone: Boolean
     ): DesktopSessionState {
         virtualCameraMicPort.enableVirtualDevices(enableCamera, enableMicrophone)
-        sendMessage(ChannelMessage.CameraMicCommand(enableCamera, enableMicrophone, useBackCamera))
+        if (notifyPhone) {
+            sendMessage(ChannelMessage.CameraMicCommand(enableCamera, enableMicrophone, useBackCamera))
+        }
         return mutate {
             updateFeatures { toggles ->
                 toggles.copy(
@@ -278,6 +291,16 @@ class DesktopConnectionService(
         enabled: Boolean,
         gainBoostFactor: Float,
         trackTitle: String
+    ): DesktopSessionState = applyMusicMode(enabled, gainBoostFactor, trackTitle, notifyPhone = true)
+
+    /**
+     * Abre o cierra la tarjeta de sonido y actualiza la sesión; `notifyPhone` es falso cuando la orden vino del teléfono.
+     */
+    private suspend fun applyMusicMode(
+        enabled: Boolean,
+        gainBoostFactor: Float,
+        trackTitle: String,
+        notifyPhone: Boolean
     ): DesktopSessionState {
         val wasEnabled = aggregate.snapshot().featureToggles.musicMode.enabled
         if (enabled && !wasEnabled) {
@@ -285,7 +308,9 @@ class DesktopConnectionService(
         } else if (!enabled) {
             audioSinkPort.closeMusicModeSink()
         }
-        sendMessage(ChannelMessage.MusicModeCommand(enabled, (gainBoostFactor * 1000).roundToInt()))
+        if (notifyPhone) {
+            sendMessage(ChannelMessage.MusicModeCommand(enabled, (gainBoostFactor * 1000).roundToInt()))
+        }
         return mutate {
             updateFeatures { toggles ->
                 toggles.copy(
@@ -386,6 +411,15 @@ class DesktopConnectionService(
                 mutate { log(clock(), ActivityCategory.CONNECTION, "Enlace cerrado: ${event.reason}") }
                 disconnect()
             }
+            is PhoneEvent.PhoneMusicModeChanged ->
+                if (toggles.musicMode.enabled == event.enabled) {
+                    current
+                } else {
+                    applyMusicMode(event.enabled, toggles.musicMode.gainBoostFactor, PHONE_MUSIC_TITLE, notifyPhone = false)
+                }
+            is PhoneEvent.PhoneCameraMicChanged -> applyCameraAndMic(
+                event.cameraEnabled, event.microphoneEnabled, event.useBackCamera, notifyPhone = false
+            )
             is PhoneEvent.LinkHeartbeat -> mutate {
                 updateLinkTelemetry {
                     it.copy(
@@ -472,6 +506,7 @@ class DesktopConnectionService(
 
     private companion object {
         const val MUSIC_SAMPLE_RATE_HZ = 48_000
+        const val PHONE_MUSIC_TITLE = "Audio del teléfono (Music Mode)"
         const val PIN_ROTATION_MS = 30_000L
     }
 }

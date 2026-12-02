@@ -11,7 +11,9 @@ import mx.ipn.upiicsa.connect.shared.link.UpiicsaLinkDefaults
 import mx.ipn.upiicsa.connect.shared.model.PhoneNotificationItem
 import mx.ipn.upiicsa.connect.shared.model.RemoteDeviceDescriptor
 import mx.ipn.upiicsa.connect.shared.model.TransportType
+import mx.ipn.upiicsa.connect.shared.protocol.AudioStreamKind
 import mx.ipn.upiicsa.connect.shared.protocol.ChannelMessage
+import mx.ipn.upiicsa.connect.shared.protocol.PcmConversions
 import mx.ipn.upiicsa.connect.shared.protocol.ChannelMessageCodec
 import mx.ipn.upiicsa.connect.shared.protocol.ContentOrigin
 import java.io.IOException
@@ -102,10 +104,23 @@ class SocketPhoneEventStreamAdapter(
                 null
             }
         }
+        is ChannelMessage.AudioPcmChunk -> {
+            val samples = PcmConversions.littleEndianToShorts(message.pcm)
+            if (message.stream == AudioStreamKind.MUSIC_MODE) {
+                PhoneEvent.MusicPcmBlock(message.sequence, samples, PHONE_AUDIO_TITLE)
+            } else {
+                PhoneEvent.MicrophonePcmBlock(samples, PcmConversions.peakLevel(samples))
+            }
+        }
+        is ChannelMessage.VideoFrame -> PhoneEvent.CameraFrame(message.sequence, message.jpeg)
+        is ChannelMessage.MusicModeCommand -> PhoneEvent.PhoneMusicModeChanged(message.enabled)
+        is ChannelMessage.CameraMicCommand ->
+            PhoneEvent.PhoneCameraMicChanged(message.cameraEnabled, message.microphoneEnabled, message.useBackCamera)
         else -> null
     }
 
     private companion object {
+        const val PHONE_AUDIO_TITLE = "Audio del teléfono (Music Mode)"
         const val USB_SIGNAL_QUALITY = 100
         val TIME_LABEL: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm").withZone(ZoneId.systemDefault())
     }

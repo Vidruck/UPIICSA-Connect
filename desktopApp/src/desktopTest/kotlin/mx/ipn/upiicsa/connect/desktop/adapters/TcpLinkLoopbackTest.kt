@@ -31,7 +31,9 @@ import mx.ipn.upiicsa.connect.shared.model.PhoneNotificationItem
 import mx.ipn.upiicsa.connect.shared.model.RemoteDeviceDescriptor
 import mx.ipn.upiicsa.connect.shared.model.SecondaryDisplayConfig
 import mx.ipn.upiicsa.connect.shared.model.TransportType
+import mx.ipn.upiicsa.connect.shared.protocol.AudioStreamKind
 import mx.ipn.upiicsa.connect.shared.protocol.ChannelMessage
+import mx.ipn.upiicsa.connect.shared.protocol.PcmConversions
 import mx.ipn.upiicsa.connect.shared.protocol.ContentOrigin
 import mx.ipn.upiicsa.connect.shared.protocol.DummyRustCoreBridge
 import java.io.IOException
@@ -55,6 +57,9 @@ class TcpLinkLoopbackTest {
 
         @Volatile
         var clipboard = ""
+        val videoFrames = java.util.concurrent.CopyOnWriteArrayList<ByteArray>()
+        val micSamples = java.util.concurrent.CopyOnWriteArrayList<Short>()
+        val musicSamples = java.util.concurrent.CopyOnWriteArrayList<Short>()
 
         /**
          * Registra la notificación espejada.
@@ -101,14 +106,18 @@ class TcpLinkLoopbackTest {
         override suspend fun enableVirtualDevices(enableCamera: Boolean, enableMicrophone: Boolean): Boolean = true
 
         /**
-         * Sin efecto en la prueba.
+         * Registra el cuadro de cámara recibido.
          */
-        override suspend fun pushVideoFrame(frameBytes: ByteArray) = Unit
+        override suspend fun pushVideoFrame(frameBytes: ByteArray) {
+            videoFrames += frameBytes
+        }
 
         /**
-         * Sin efecto en la prueba.
+         * Registra las muestras del micrófono recibidas.
          */
-        override suspend fun pushMicAudio(pcmSamples: ShortArray) = Unit
+        override suspend fun pushMicAudio(pcmSamples: ShortArray) {
+            micSamples += pcmSamples.toList()
+        }
 
         /**
          * Sin efecto en la prueba.
@@ -116,9 +125,11 @@ class TcpLinkLoopbackTest {
         override suspend fun openMusicModeSink(sampleRateHz: Int): Boolean = true
 
         /**
-         * Sin efecto en la prueba.
+         * Registra las muestras de Music Mode reproducidas.
          */
-        override suspend fun writePcmSamples(samples: ShortArray) = Unit
+        override suspend fun writePcmSamples(samples: ShortArray) {
+            musicSamples += samples.toList()
+        }
 
         /**
          * Sin efecto en la prueba.
@@ -204,6 +215,41 @@ class TcpLinkLoopbackTest {
             phone.close()
             val closed = service.sessionState.first { it.status == ConnectionStatus.DISCONNECTED }
             assertTrue(closed.activityLog.any { it.message.startsWith("Enlace cerrado") })
+        }
+    }
+
+    /**
+     * Verifica que Music Mode, la cámara y el micrófono activados en el teléfono lleguen a los puertos del escritorio.
+     */
+    @Test
+    fun mediosDelTelefonoLleganAlEscritorio() = runBlocking {
+        withTimeout(20_000) {
+            val port = session.listen()
+            scope.launch { service.runPhoneEventLoop() }
+            val desktopConnect = scope.async {
+                service.connectToDevice(TELEFONO_LOOPBACK, TransportType.USB_CABLE, ConnectionDirection.MOBILE_TO_DESKTOP)
+            }
+            val phone = connectPhone(port)
+            scope.launch { phone.incoming().collect { message -> if (message is ChannelMessage.Heartbeat) phone.send(message) } }
+            assertEquals(ConnectionStatus.CONNECTED, desktopConnect.await().status)
+
+            phone.send(ChannelMessage.MusicModeCommand(enabled = true, gainMilli = 1000))
+            service.sessionState.first { it.featureToggles.musicMode.enabled }
+            phone.send(ChannelMessage.AudioPcmChunk(AudioStreamKind.MUSIC_MODE, 1, 48_000, 1, PcmConversions.shortsToLittleEndian(shortArrayOf(100, -100, 2000))))
+            service.sessionState.first { it.mediaTelemetry.musicLevel > 0f }
+            assertEquals(listOf<Short>(115, -115, 2300), os.musicSamples.toList(), "Ganancia DSP por omisión de 1.15x")
+
+            phone.send(ChannelMessage.CameraMicCommand(cameraEnabled = true, microphoneEnabled = true, useBackCamera = false))
+            service.sessionState.first { it.featureToggles.remoteCameraMic.cameraEnabled }
+            phone.send(ChannelMessage.VideoFrame(1, 640, 480, byteArrayOf(-1, -40, -1, -39)))
+            phone.send(ChannelMessage.AudioPcmChunk(AudioStreamKind.MICROPHONE, 1, 48_000, 1, PcmConversions.shortsToLittleEndian(shortArrayOf(7, 8))))
+            service.sessionState.first { it.mediaTelemetry.cameraFramesReceived == 1L && it.mediaTelemetry.microphoneLevel > 0f }
+            assertTrue(os.videoFrames.single().contentEquals(byteArrayOf(-1, -40, -1, -39)))
+            assertEquals(listOf<Short>(7, 8), os.micSamples.toList())
+
+            phone.send(ChannelMessage.MusicModeCommand(enabled = false, gainMilli = 1000))
+            service.sessionState.first { !it.featureToggles.musicMode.enabled }
+            phone.close()
         }
     }
 
