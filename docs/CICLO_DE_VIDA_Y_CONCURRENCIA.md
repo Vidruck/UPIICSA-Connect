@@ -96,6 +96,10 @@ Regla general: **el hilo principal solo dibuja y actualiza estado**. Toda E/S (s
 | Micrófono y audio interno *(IA-014)* | `AudioRecord.read` bloqueante en `flow { }.flowOn(Dispatchers.IO)`, bloques de 20 ms; `stop()/release()` en `finally` al cancelar | Grupo de E/S. |
 | Cámara *(IA-014)* | Camera2 con `HandlerThread` «upiicsa-camara»; `ImageReader` entrega cuadros, se limita a 15 fps y se comprime a JPEG en ese hilo; `callbackFlow` + `awaitClose` cierra sesión, cámara y hilo | Hilo propio de la cámara. |
 | Envío de medios *(IA-014)* | `RealMediaStreamer` (`channelFlow`): cámara y micrófono en corrutinas paralelas que comparten el `Mutex` de escritura del socket | E/S. |
+| Codificación H.264 de la cámara *(IA-015)* | `MediaCodec` asíncrono con `setCallback` en el hilo «upiicsa-h264»; Camera2 dibuja en su superficie | Hilo propio. |
+| Codificación Opus *(IA-015)* | `MediaCodec` síncrono dentro del flujo de captura de audio | E/S. |
+| Decodificación del monitor *(IA-015)* | `AndroidDisplayDecoder` encola cada unidad NAL en el hilo «upiicsa-monitor» (nunca en el principal) | Hilo propio. |
+| Descubrimiento Wi-Fi *(IA-015)* | `NsdManager` con `callbackFlow`; se detiene al cancelar | Callbacks del sistema. |
 | Simuladores (telemetría, niveles, cuadros) | `flow { while (true) { emit(); delay(…) } }` | Suspensión sin bloquear hilos. |
 | Core nativo (DSP, CRC32, tramas) | Llamadas JNI síncronas y cortas | Hilo que llama (E/S para tramas). |
 
@@ -103,6 +107,7 @@ Regla general: **el hilo principal solo dibuja y actualiza estado**. Toda E/S (s
 - `DesktopConnectionService` serializa las mutaciones del agregado con un `Mutex` y publica `StateFlow`.
 - `JavaSoundPcmWriter` reproduce audio en **un hilo propio** con **cola acotada** que descarta bloques atrasados para no frenar el enlace.
 - La cámara y el micrófono virtuales de GNU/Linux escriben en `ffmpeg`/`pacat` mediante `SystemProcessPipeLauncher`: **un hilo escritor por proceso** con cola acotada de 8 bloques que descarta lo atrasado, de modo que un proceso lento nunca bloquea el flujo de eventos del teléfono *(IA-014)*.
+- *(IA-015)* El monitor secundario lee la salida de `ffmpeg` con `SystemProcessByteStreamer` en E/S y separa unidades NAL con `AnnexBSplitter`; el bucle `runDisplayStreamLoop` usa `flatMapLatest` para iniciar o cancelar la captura según el estado. Los toasts de Windows usan un `InteractiveProcess` residente cuya salida se lee con `ExistingProcessLines`. JmDNS crea sus propios hilos; al cerrar la ventana el proceso termina con `exitProcess` y un gancho de apagado retira el anuncio.
 - La vigilancia del portapapeles corre cada 1 s en una corrutina; los procesos externos (`adb`, `gdbus`, `wl-copy`, PowerShell) se ejecutan con `ProcessRunner`, sin shell y con tiempo límite.
 - `Dispatchers.Main` del escritorio lo provee `kotlinx-coroutines-swing` (hilo de eventos de AWT).
 

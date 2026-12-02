@@ -28,6 +28,8 @@ flowchart LR
     PD -- "Denegado permanentemente → Abrir ajustes" --> S2["Ajustes de la app"]
     S2 -- "Volver (onResume)" --> M
     N(["Notificación de estado"]) -- "Tocar" --> MA
+    D -- "Usar como pantalla extendida (enlace real)" --> FS["Pantalla del ordenador a pantalla completa"]
+    FS -- "Atrás / botón Cerrar" --> D
     N -- "Desconectar" --> E
 ```
 
@@ -37,7 +39,7 @@ flowchart LR
 | **Avisos** | `AvisosTab` | Tarjeta de **acceso a notificaciones** (con botón a los ajustes), interruptor *Espejar en el ordenador*, notificaciones activas y resueltas. |
 | **Portapapeles** | `PortapapelesTab` | Interruptor de sincronización, campo *Texto para el ordenador*, **Enviar al ordenador**, **Enviar portapapeles del teléfono**, historial por origen. |
 | **Multimedia** | `MultimediaTab` | *Music Mode* con medidor de nivel, cámara y micrófono (frontal/trasera) con vista previa y medidor. |
-| **Pantalla** | `PantallaTab` | Modo monitor secundario con vista previa, resolución, tasa y retorno táctil. |
+| **Pantalla** | `PantallaTab` | Modo monitor secundario con vista previa, resolución, tasa y retorno táctil. Con el enlace real abre `SecondaryDisplayFullscreen` (modo inmersivo, `SurfaceView`, toques). |
 
 ### 1.2 Escritorio (riel de navegación lateral)
 
@@ -89,6 +91,8 @@ sequenceDiagram
 | Responder «Iniciar grabación o transmisión» | `onProjectionResult(aceptado, código, datos)` | Inicia o cancela la captura real del audio interno. |
 | Responder el diálogo de permisos | `onPermissionsResult(...)` | Actualiza el estado del permiso y, si se concedió, reanuda la acción pendiente. |
 | **Conceder permiso** (tarjeta) | `retryPermissions(purpose)` | Vuelve a abrir el diálogo tras una negación simple. |
+| **El PIN coincide** *(IA-015)* | `confirmPairing()` | Envía la confirmación cifrada; por Wi-Fi los datos fluyen cuando ambos confirman. |
+| Tocar la pantalla compartida *(IA-015)* | `sendTouch(acción, x, y)` | Mueve o pulsa el puntero del ordenador. |
 | **Desconectar** en la notificación de estado | `disconnectDesktop()` (vía `LinkServiceBridge`) | Cierra el enlace aunque la app esté en segundo plano. |
 
 Eventos **externos** (no originados por la UI) entran por `Flow` y también terminan en `_uiState.update`:
@@ -147,7 +151,7 @@ Las capturas se generan de forma automática fuera de pantalla con `./gradlew :d
 | **Portapapeles** | ![Portapapeles](capturas/escritorio/portapapeles-light.png) | Texto compartido actual, envío manual al teléfono e historial con el origen de cada entrada. |
 | **Multimedia** (oscuro) | ![Multimedia](capturas/escritorio/multimedia-dark.png) | *Music Mode* con medidor de barras (verde→oro→guinda) y ganancia del DSP; vista previa de la cámara del teléfono con medidor de micrófono; cadena de procesamiento explicada al pie. |
 | **Monitor** | ![Monitor](capturas/escritorio/monitor-light.png) | Vista previa del escritorio extendido, selector de resolución (1280×800 / 1920×1080 / 2560×1600), tasa (30/60/90 fps) y retorno táctil. |
-| **Ajustes** | ![Ajustes](capturas/escritorio/ajustes-light.png) | Tema, interruptor *Enlace real por cable USB* (persistente), información del core nativo (versión, JNA o simulado) y acerca de. |
+| **Ajustes** | ![Ajustes](capturas/escritorio/ajustes-light.png) | Tema, información del core nativo (versión, JNA o simulado), interruptores persistentes *Enlace real por cable USB* y *Permitir conexión por Wi-Fi (red local)* (IA-015; solo habilitado con el enlace real) y acerca de. |
 
 ### 5.2 Android (pendientes de tomar en el teléfono)
 

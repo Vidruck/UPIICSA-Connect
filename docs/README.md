@@ -14,7 +14,8 @@
 | [`UI_NAVEGACION_Y_ACCESIBILIDAD.md`](UI_NAVEGACION_Y_ACCESIBILIDAD.md) | Mapa de navegación, flujo de interacción y eventos, Material Design y diseño responsivo, accesibilidad y capturas comentadas. |
 | [`HARDWARE_PERMISOS_Y_NOTIFICACIONES.md`](HARDWARE_PERMISOS_Y_NOTIFICACIONES.md) | Hardware y sensores, permisos en tiempo de ejecución y caso denegado, notificaciones locales y mensajes de estado. |
 | [`DATOS_PERSISTENCIA_Y_SINCRONIZACION.md`](DATOS_PERSISTENCIA_Y_SINCRONIZACION.md) | Preferencias, base de datos local y diagrama ER, backend remoto, multimedia en la nube, resiliencia sin conexión y cola de sincronización. |
-| [`SEGURIDAD.md`](SEGURIDAD.md) | Credenciales, claves de firma, tokens y seguridad del enlace. |
+| [`SEGURIDAD.md`](SEGURIDAD.md) | Credenciales, claves de firma, tokens y seguridad del enlace (emparejamiento y cifrado). |
+| [`REVISION_SEGURIDAD.md`](REVISION_SEGURIDAD.md) | Revisión de seguridad: activos, superficie de ataque, amenazas (STRIDE), hallazgos y riesgos residuales. |
 | [`CONTRATOS_DUMMY.md`](CONTRATOS_DUMMY.md) | Inventario de datos simulados y contratos temporales (`[DUMMY-PRUEBAS]`). |
 | [`BITACORA_IA.md`](BITACORA_IA.md) | Bitácora obligatoria de intervenciones de IA y auditoría del código generado (validación, depuración y corrección). |
 | [`HISTORIAL_COMMITS.md`](HISTORIAL_COMMITS.md) | Historial de commits generado desde Git (equivalente al *Log* de Android Studio). |
@@ -47,4 +48,4 @@
 | 21 | Resiliencia sin conexión (Offline-First / SSOT) | `DATOS_PERSISTENCIA_Y_SINCRONIZACION.md` §6 |
 | 22 | Cola de sincronización y estados | `DATOS_PERSISTENCIA_Y_SINCRONIZACION.md` §7 (No aplica + estados de resolución) |
 | 23 | Hilos y operaciones asíncronas | `CICLO_DE_VIDA_Y_CONCURRENCIA.md` §3 |
-| 24 | Seguridad de credenciales y claves | `SEGURIDAD.md` |
+| 24 | Seguridad de credenciales y claves | `SEGURIDAD.md` (y `REVISION_SEGURIDAD.md`) |

@@ -9,12 +9,12 @@ Cubre los sensores y componentes de hardware utilizados, el manejo de permisos e
 | Componente | Uso en UPIICSA-Connect | API Android | Estado |
 | :--- | :--- | :--- | :--- |
 | **Puerto USB** (depuración ADB) | Medio prioritario del enlace: túnel `adb reverse tcp:47800` hacia el ordenador. | Socket TCP a `127.0.0.1` (el túnel lo crea la PC) | Implementado (sin probar en dispositivo). |
-| **Red Wi-Fi** | Medio de respaldo (prioridad 2) con descubrimiento NSD y mTLS. | `NsdManager`, `ConnectivityManager` | Planeado (v0.4.0). Permisos `ACCESS_NETWORK_STATE` / `ACCESS_WIFI_STATE` ya declarados. |
+| **Red Wi-Fi** | Medio de respaldo (prioridad 2) y reconexión al perder el cable. | `NsdManager` (DNS-SD `_upiicsa._tcp`) y socket TCP | Implementado (IA-015): descubrimiento sin IP, canal cifrado y PIN confirmado en ambos equipos. Sin probar en dispositivo. |
 | **Bluetooth** | Respaldo RFCOMM/L2CAP para control y notificaciones sin Wi-Fi. | `BluetoothSocket` | Planeado (v0.4.0). |
-| **Cámara** (frontal / trasera) | Webcam virtual del ordenador para videollamadas. | Camera2 + `ImageReader` (YUV → JPEG 640×480, máx. 15 fps) | Implementado con el enlace real (IA-014); sin probar en dispositivo. Llega a `/dev/videoN` (`v4l2loopback`) en GNU/Linux. |
+| **Cámara** (frontal / trasera) | Webcam virtual del ordenador para videollamadas. | Camera2 → `MediaCodec` H.264 1280×720/30 fps por hardware (IA-015); respaldo `ImageReader` YUV → JPEG 640×480 | Implementado con el enlace real (IA-014); sin probar en dispositivo. Llega a `/dev/videoN` (`v4l2loopback`) en GNU/Linux. |
 | **Micrófono** | Entrada de audio virtual del ordenador. | `AudioRecord` (PCM 16 bits, 48 kHz, mono, bloques de 20 ms) | Implementado con el enlace real (IA-014); sin probar en dispositivo. Llega a la fuente «Microfono-UPIICSA-Connect» en GNU/Linux. |
 | **Salida de audio interna** | *Music Mode*: captura del audio que reproduce el teléfono para enviarlo a la tarjeta de sonido de la PC. | `MediaProjection` + `AudioPlaybackCaptureConfiguration` (Android 10+; usos media, juego y desconocido) | Implementado con el enlace real (IA-014); sin probar en dispositivo. Las apps que prohíben la captura quedan fuera. En Android 8–9 no es posible y se informa. |
-| **Pantalla táctil** (tablet) | Monitor secundario con retorno táctil/lápiz. | `MediaCodec` + eventos táctiles | Fase 6 (pendiente). |
+| **Pantalla y pantalla táctil** (tablet) | Monitor secundario por espejo con retorno táctil. | `MediaCodec` H.264 → `SurfaceView` a pantalla completa; `pointerInput` de Compose | Implementado (IA-015); sin probar en dispositivo. |
 | Portapapeles del sistema | Sincronización bidireccional de texto. | `ClipboardManager` | Implementado. |
 | Centro de notificaciones | Lectura y resolución de notificaciones de otras apps. | `NotificationListenerService` + `RemoteInput` | Implementado. |
 
@@ -118,7 +118,7 @@ Android solo permite leer el portapapeles a la app en primer plano. La app lo re
 | **Notificación de estado (Android)** *(IA-014)* | Panel de notificaciones | `LinkForegroundService`: canal «Estado del enlace» (importancia baja, sin sonido), persistente mientras dure el enlace real, con el nombre del ordenador, el **PIN** y el botón **Desconectar**; tocarla abre la app. Requiere `POST_NOTIFICATIONS` en Android 13+ (si se niega, el servicio funciona sin mostrarla en el panel). |
 | **Push remotas** | — | **No aplica**: no hay servidor (ver [`DATOS_PERSISTENCIA_Y_SINCRONIZACION.md`](DATOS_PERSISTENCIA_Y_SINCRONIZACION.md) §4). |
 | **Notificaciones locales en el ordenador** | GNU/Linux | `org.freedesktop.Notifications` por D-Bus con `gdbus`; la notificación se reemplaza si llega de nuevo y se retira al resolverla. Incluye botones **Marcar como leída**, **Descartar** y, en KDE Plasma, **Responder** en línea; `gdbus monitor` recibe la pulsación y el servicio la envía al teléfono. |
-| | Windows | Toasts `Windows.UI.Notifications` mediante PowerShell (`-EncodedCommand`); los botones de acción quedan pendientes. |
+| | Windows | Toasts `Windows.UI.Notifications` con botones **Responder**, **Marcar como leída** y **Descartar** desde un proceso residente de PowerShell que recibe el evento `Activated` (IA-015). |
 | **Mensaje de estado en la UI (Android)** | Encabezado | `statusMessage` del ViewModel («Enlazado a … vía Cable USB», errores de conexión, cierre del enlace con motivo); región viva para TalkBack. |
 | Insignia | Barra inferior | Número de avisos pendientes en la pestaña Avisos. |
 | Estado del enlace | Encabezado | `ConnectionStatusBadge` (Desconectado / Buscando / Emparejando / Conectado / Error). |

@@ -36,13 +36,15 @@ Cubre cómo se protegen las credenciales y claves (API keys, tokens, almacenes d
 
 | Medida | Estado |
 | :--- | :--- |
-| Servidor TCP del escritorio **solo en loopback** (`127.0.0.1:47800`) | Implementado: solo es alcanzable por el túnel `adb reverse`, que exige que el usuario haya autorizado la depuración USB de ese ordenador en el teléfono. |
+| Servidor TCP del escritorio en loopback (`127.0.0.1:47800`) | Implementado: solo es alcanzable por el túnel `adb reverse`, que exige que el usuario haya autorizado la depuración USB de ese ordenador en el teléfono. |
+| Escucha Wi-Fi (`0.0.0.0:47801`) y anuncio mDNS *(IA-015)* | **Apagada por omisión**; el usuario la permite en Ajustes. Por Wi-Fi ningún dato del usuario circula sin emparejamiento ECDH, PIN confirmado en ambos equipos y canal cifrado. |
 | Integridad de tramas (CRC32) y límite de 4 MiB por carga útil | Implementado: protege contra corrupción y reservas de memoria abusivas; **no** es protección criptográfica. |
 | Decodificación estricta | Implementado: booleanos 0/1, sin bytes sobrantes, longitudes con prefijo; mensajes malformados se descartan. |
 | Versión de protocolo en el saludo | Implementado: versiones distintas cierran el enlace. |
 | Ejecución de procesos sin shell (`ProcessRunner`), contenido del teléfono escapado/Base64 para `gdbus` y PowerShell | Implementado: evita inyección de órdenes desde el texto de una notificación. |
 | Emparejamiento ECDH P-256 + SAS con compromiso *(IA-014)* | Implementado en el enlace real (ver §4). El PIN CRC32 de antes queda solo como provisional/simulado. |
-| Cifrado del canal (mTLS) y enlace por Wi-Fi | Planeado (v0.4.0). Hasta entonces el enlace no se expone a la red: el canal USB/loopback no va cifrado. |
+| Canal cifrado AES-256-GCM *(IA-015)* | Implementado en USB y Wi-Fi tras el emparejamiento (ver §5). Sustituye al mTLS planeado. |
+| Confirmación del PIN *(IA-015)* | Botón «El PIN coincide» en ambos equipos; obligatoria por Wi-Fi antes de cualquier dato del usuario. |
 
 ## 4. Emparejamiento Criptográfico (ECDH + SAS) *(IA-014)*
 
@@ -66,5 +68,15 @@ sequenceDiagram
 - **Por qué el compromiso:** el teléfono se compromete con su clave *antes* de ver la del ordenador; un intermediario no puede probar millones de claves para lograr que ambos equipos muestren el mismo código. Sin compromiso, la búsqueda de 10⁶ códigos sería factible en segundos.
 - **Seguridad que aporta:** si los usuarios confirman que ambos PIN coinciden, la probabilidad de que un intermediario pase inadvertido es 1 en 10⁶ por intento, y cada intento requiere que el usuario lo acepte.
 - **Fallas:** una clave inválida, un compromiso repetido o una clave que no coincide con su compromiso cierran el enlace con un motivo legible.
-- **Pendiente (v0.4.0):** usar el secreto verificado para cifrar el canal (TLS mutuo) antes de habilitar Wi-Fi, y recordar equipos de confianza con una identidad por instalación en Android Keystore.
+- **Pendiente:** recordar equipos de confianza con una identidad por instalación en Android Keystore (requiere validación en dispositivo).
+
+## 5. Cifrado del Canal *(IA-015)*
+
+- **Derivación:** HKDF-SHA256 con el secreto ECDH como material, el SHA-256 de la transcripción (claves y nonces) como sal y etiquetas distintas por sentido → dos claves AES-256 (`SessionKeys`).
+- **Sellado:** `FrameSocketChannel` cifra cada carga con AES-256-GCM (etiqueta de 128 bits); el nonce de 96 bits es un contador por sentido (nunca se repite: las claves son nuevas en cada sesión) y el canal lógico va como dato asociado. El mensaje viaja como `Sealed` (`0x7F`).
+- **En claro:** solo saludo, emparejamiento y latidos (`PLAINTEXT_TAGS`). Tras el primer mensaje sellado del otro extremo, cualquier otro mensaje en claro se descarta.
+- **Fallas:** una trama alterada, repetida o reordenada no pasa la verificación y se descarta.
+- **Por qué no mTLS:** el emparejamiento ya autentica ambos extremos con el PIN; AES-GCM sobre esas claves da la misma confidencialidad e integridad sin generar, distribuir ni revocar certificados, y funciona igual en JDK 17 y Android 8+.
+
+Ver también la [revisión de seguridad](REVISION_SEGURIDAD.md).
 

@@ -80,7 +80,13 @@ Por omisión ambas apps usan el teléfono/ordenador simulado. Para probar el enl
 4. En Android, active **Enlace real por cable USB** (pestaña Enlace) y pulse **Conectar**. Ambos equipos muestran el mismo PIN.
 5. Para espejar las notificaciones reales, en la pestaña **Avisos** pulse **Abrir ajustes de acceso** y conceda el «Acceso a notificaciones» a UPIICSA-Connect.
 
-El servidor escucha únicamente en `127.0.0.1`; el enlace por Wi-Fi se habilitará junto con mTLS (v0.4.0).
+El servidor USB escucha únicamente en `127.0.0.1`. Tras el emparejamiento ECDH ambos equipos muestran un PIN **verificado** y el canal se cifra con AES-256-GCM; pulse **El PIN coincide** en los dos.
+
+**Wi-Fi (opcional):** en el escritorio active **Ajustes → Permitir conexión por Wi-Fi** y reinicie. El teléfono encuentra el ordenador en la misma red (DNS-SD) y lo muestra en la pestaña Enlace; por Wi-Fi no circula ningún dato hasta confirmar el PIN en ambos equipos. Si se desconecta el cable con el Wi-Fi permitido, la sesión se reconecta sola por la red.
+
+**Monitor secundario (espejo):** con `ffmpeg` (y `xdotool` en GNU/Linux X11) active **Usar como pantalla extendida** en la tablet: verá la pantalla del ordenador a pantalla completa y podrá mover y hacer clic con el dedo. Para compartir un solo monitor use `UPIICSA_PANTALLA_REGION=1920x1080+1920+0`. En Wayland aún no está disponible.
+
+**Audio Opus por Wi-Fi:** instale `libopus0` (GNU/Linux) para recibir audio comprimido; sin ella se usa PCM.
 
 Con el enlace real, el escritorio usa además el portapapeles y las notificaciones del sistema:
 

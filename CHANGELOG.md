@@ -24,6 +24,13 @@ Todas las versiones se publican en la sección *Releases* del repositorio. Las v
 - Android (enlace real): Music Mode captura el audio de las apps del teléfono (Android 10+, tras aceptar «Iniciar grabación»), y la cámara frontal/trasera y el micrófono se transmiten a la PC. Aún sin probar en un dispositivo físico.
 - GNU/Linux: la cámara del teléfono aparece como webcam en `v4l2loopback` (requiere `ffmpeg` y `sudo modprobe v4l2loopback`) y su micrófono como «Microfono-UPIICSA-Connect» (requiere `pactl` y `pacat`).
 - Emparejamiento criptográfico con el enlace real: ECDH P-256 con compromiso previo y PIN de 6 dígitos derivado (SAS); ambos equipos marcan el PIN como **verificado**. Una clave que no coincide con su compromiso cierra el enlace.
+- Windows: botones **Responder**, **Marcar como leída** y **Descartar** en los toasts del teléfono.
+- Canal cifrado AES-256-GCM tras el emparejamiento y botón **El PIN coincide** en ambos equipos.
+- Conexión por **Wi-Fi** opcional (Ajustes del escritorio): el teléfono encuentra el ordenador solo, y si se desconecta el cable la sesión se reconecta por la red.
+- Cámara en **H.264** por hardware con la imagen derecha y audio **Opus** por Wi-Fi (con `libopus` en el escritorio).
+- **Monitor secundario por espejo**: la pantalla del ordenador en la tablet a pantalla completa con retorno táctil (X11 y Windows con `ffmpeg`).
+- APK de liberación optimizado con R8 (de 18,5 MB a 3 MB) y `.AppImage` con actualización delta.
+- Revisión de seguridad (`docs/REVISION_SEGURIDAD.md`) y script guiado de prueba con teléfono (`scripts/prueba-e2e-dispositivo.sh`).
 - Documentación técnica por tema en `docs/` con índice (`docs/README.md`), capturas comentadas, diagramas de navegación, componentes y ER, y auditoría del código generado con IA.
 - Accesibilidad: los interruptores se anuncian con su título y descripción y toda la fila es táctil; el PIN se lee dígito por dígito; los medidores informan su porcentaje; el mensaje de estado de Android se anuncia al cambiar.
 

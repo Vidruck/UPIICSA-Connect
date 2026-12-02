@@ -33,7 +33,10 @@ Cubre las preferencias de usuario, la base de datos local y su diagrama Entidad-
 ```properties
 # Preferencias de UPIICSA-Connect (escritorio)
 enlace=real
+wifi=si
 ```
+
+- `wifi` *(IA-015)*: permite escuchar por Wi-Fi en la red local (apagado por omisión).
 
 - Un archivo ausente o dañado equivale a los valores por omisión (simulador); un fallo de escritura se informa en la UI (`setRealLinkPreferred` retorna `false`).
 - Precedencia: variable `UPIICSA_ENLACE` / propiedad `-Dupiicsa.enlace` > archivo > valor por omisión (`DesktopLinkMode.resolve`).
@@ -173,7 +176,7 @@ Como no hay servidor, «sin conexión» significa **sin enlace con el otro equip
 | **La app funciona sin enlace** | Con el enlace caído todas las pantallas siguen operando: se pueden cambiar preferencias, revisar historial y bitácora, y el modo simulado permite demostrar todos los servicios sin teléfono ni PC. |
 | **Detección rápida de caída** | Latidos cada 1 s del ordenador con eco del teléfono; sin tráfico durante **3 s** el enlace se cierra (`LinkSupervisorConfig`). Errores de E/S cierran el socket (`sendQuietly`). |
 | **Estado coherente tras la caída** | El cierre emite `DesktopLinkEvent.Closed` / `PhoneEvent.LinkClosed` con un **motivo legible** (p. ej., «Versión de protocolo incompatible…»); el estado pasa a `DISCONNECTED`, se cancelan los flujos y el mensaje se muestra al usuario. |
-| **Reconexión** | Manual (**Conectar**), para que el usuario vuelva a comparar el PIN; la conmutación automática USB → Wi-Fi → Bluetooth ya existe en el core (`LinkSupervisor`) y se activará con los transportes inalámbricos (v0.4.0). |
+| **Reconexión** | Manual (**Conectar**) por omisión. *(IA-015)* Si cae el cable y el Wi-Fi está permitido, el escritorio espera al teléfono por la red local y Android reconecta solo con el ordenador descubierto; el emparejamiento y la confirmación del PIN se repiten por seguridad. |
 | **Sin pérdida de lo que importa** | Una notificación que llega durante la caída sigue en el teléfono y se espeja al reconectar (`loadActiveNotifications`). Lo copiado en el teléfono se envía al volver la app a primer plano. |
 
 ## 7. Cola de Sincronización (Pendiente / Sincronizado) — No aplica

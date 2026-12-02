@@ -15,6 +15,7 @@ Este documento fija la plataforma objetivo de la app móvil, las versiones del S
 | `compileSdk` | **34** | `androidApp/build.gradle.kts`, `shared/build.gradle.kts` |
 | ABI nativas del core Rust | `arm64-v8a`, `armeabi-v7a`, `x86`, `x86_64` (API 26 en `cargo ndk -P 26`) | tarea `buildRustAndroidCore` |
 | Versión de la app | `versionCode 1`, `versionName 0.1.0-alpha` | `androidApp/build.gradle.kts` |
+| APK de liberación | R8 con `isMinifyEnabled` e `isShrinkResources` (`proguard-rules.pro`) | `androidApp/build.gradle.kts` |
 | Contraparte de escritorio | Windows 10/11 y GNU/Linux (x64) — JVM 17 con Compose Desktop | `desktopApp/` |
 
 ### Justificación de `minSdk 26` y `targetSdk 34`
@@ -81,7 +82,10 @@ Este documento fija la plataforma objetivo de la app móvil, las versiones del S
 | :--- | :--- | :--- |
 | `compose.desktop.currentOs` + `material3` | 1.7.1 | Ventana, bandeja e interfaz del panel. |
 | `kotlinx-coroutines-core` / `-swing` | 1.8.1 | Corrutinas y `Dispatchers.Main` sobre AWT/Swing. |
-| `net.java.dev.jna:jna` | 5.15.0 | Carga del core Rust (`.so`/`.dll`) y `user32.dll` en Windows. |
+| `net.java.dev.jna:jna` | 5.15.0 | Carga del core Rust (`.so`/`.dll`), `user32.dll` en Windows y `libopus` (opcional). |
+| `org.jmdns:jmdns` *(IA-015)* | 3.5.9 | Anuncio DNS-SD del escritorio en la red local (solo con el Wi-Fi permitido). |
+
+**Herramientas opcionales del sistema (escritorio):** `adb` (enlace USB), `gdbus` (notificaciones GNU/Linux), `wl-clipboard`/`xclip` (portapapeles), `ffmpeg` + `v4l2loopback` (cámara virtual y monitor), `pactl`/`pacat` (micrófono virtual), `xdotool` (retorno táctil en X11) y `libopus0` (audio Opus). Sin ellas la función correspondiente se degrada sin cerrar la app.
 
 ### `core-rust`
 

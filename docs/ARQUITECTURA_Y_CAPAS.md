@@ -2,7 +2,7 @@
 
 Este documento detalla la organización estructural de **UPIICSA-Connect**, justificando la separación de responsabilidades entre el núcleo de alto rendimiento en **Rust**, la capa común en **Kotlin Multiplatform**, la arquitectura **Ports & Adapters (Hexagonal)** en escritorio (**Windows** y **GNU/Linux**) y el patrón **MVVM** en **Android**.
 
-> Actualizado en la intervención **IA-014** (2026-12-02): se agregan la estructura de carpetas (§8), la justificación del patrón MVVM + Repository (§9) y el diagrama de componentes de la app Android (§10).
+> Actualizado en las intervenciones **IA-014** e **IA-015** (2026-12-02); IA-015 agrega el protocolo de medios, monitor, toque y cifrado (§5) y los nuevos componentes (§2, §10). IA-014: se agregan la estructura de carpetas (§8), la justificación del patrón MVVM + Repository (§9) y el diagrama de componentes de la app Android (§10).
 
 ---
 
@@ -35,15 +35,15 @@ flowchart TB
         subgraph AdaptadoresLinux["Adaptadores GNU/Linux (5 Clases Independientes)"]
             L1["LinuxFreedesktopNotificationAdapter (D-Bus vía gdbus)"]
             L2["LinuxClipboardAdapter (wl-clipboard/xclip/xsel/AWT)"]
-            L3["LinuxVirtualDisplayAdapter (EVDI/PipeWire)"]
+            L3["LinuxVirtualDisplayAdapter (espejo x11grab + xdotool)"]
             L4["LinuxV4l2CameraMicAdapter (v4l2loopback)"]
             L5["LinuxPipeWireAudioSinkAdapter (Java Sound: ALSA/PipeWire)"]
         end
 
         subgraph AdaptadoresWindows["Adaptadores Windows (5 Clases Independientes)"]
-            W1["WindowsWinRtNotificationAdapter (Toast WinRT vía PowerShell)"]
+            W1["WindowsWinRtNotificationAdapter (Toast WinRT con botones, PowerShell residente)"]
             W2["WindowsWin32ClipboardAdapter (user32.dll vía JNA)"]
-            W3["WindowsIddCxDisplayAdapter (IddCx)"]
+            W3["WindowsIddCxDisplayAdapter (espejo gdigrab + user32)"]
             W4["WindowsDirectShowCameraMicAdapter (DirectShow/WASAPI)"]
             W5["WindowsWasapiAudioSinkAdapter (Java Sound: DirectSound/WASAPI)"]
         end
@@ -106,12 +106,12 @@ Cada capacidad del sistema operativo define un **Puerto de Salida (`Outbound Por
 
 | Puerto de Salida (`ports/outbound/OsAndTransportPorts.kt`) | Adaptador GNU/Linux (`adapters/os/linux/`) | Adaptador Windows (`adapters/os/windows/`) | Responsabilidad Única |
 | :--- | :--- | :--- | :--- |
-| `OsNotificationOutboundPort` | `LinuxFreedesktopNotificationAdapter` (`gdbus` → `org.freedesktop.Notifications`) | `WindowsWinRtNotificationAdapter` (toast WinRT con PowerShell `-EncodedCommand`) | Mostrar notificaciones del teléfono en el escritorio, retirarlas al resolverlas desde la PC y entregar como `Flow` los botones pulsados en ellas (`systemActions`; en GNU/Linux con `gdbus monitor` vía `ProcessLineStreamer`). |
+| `OsNotificationOutboundPort` | `LinuxFreedesktopNotificationAdapter` (`gdbus` → `org.freedesktop.Notifications`) | `WindowsWinRtNotificationAdapter` (toasts WinRT con botones desde un proceso residente de PowerShell, `WindowsToastHostScript`) | Mostrar notificaciones del teléfono en el escritorio, retirarlas al resolverlas desde la PC y entregar como `Flow` los botones pulsados en ellas (`systemActions`; en GNU/Linux con `gdbus monitor` vía `ProcessLineStreamer`). |
 | `OsClipboardOutboundPort` | `LinuxClipboardAdapter` (`wl-clipboard`, `xclip`, `xsel` o AWT) | `WindowsWin32ClipboardAdapter` (`Win32ClipboardApi`: `user32.dll`/`kernel32.dll` vía JNA) | Leer y escribir texto en el portapapeles del sistema operativo anfitrión. |
-| `OsVirtualDisplayOutboundPort` | `LinuxVirtualDisplayAdapter` | `WindowsIddCxDisplayAdapter` | Crear, redimensionar y capturar frames del monitor virtual secundario enviado a Android. |
+| `OsVirtualDisplayOutboundPort` | `LinuxVirtualDisplayAdapter` (`ffmpeg -f x11grab` + `xdotool`) | `WindowsIddCxDisplayAdapter` (`ffmpeg -f gdigrab` + `user32.dll`) | Capturar la pantalla en H.264 (`encodedStream`, unidades NAL) para la tablet e inyectar el retorno táctil (`injectPointer`). Espejo; la pantalla extendida real (EVDI/IddCx) queda pendiente. |
 | `OsVirtualCameraMicOutboundPort` | `LinuxV4l2CameraMicAdapter` (`ffmpeg` → `v4l2loopback`; `pactl` + `pacat` → micrófono virtual) | `WindowsDirectShowCameraMicAdapter` (simulado) | Inyectar video y audio provenientes de la cámara/micrófono del móvil en dispositivos virtuales. |
 | `OsAudioSinkOutboundPort` | `LinuxPipeWireAudioSinkAdapter` (prefiere el dispositivo ALSA `default` que enruta por PipeWire) | `WindowsWasapiAudioSinkAdapter` (dispositivo predeterminado) | Reproducir en la tarjeta de sonido del PC el flujo de audio de *Music Mode*. |
-| `DeviceTransportOutboundPort` | `MultiChannelTransportAdapter` (simulado) / `TcpLinkTransportAdapter` (real) | `MultiChannelTransportAdapter` (simulado) / `TcpLinkTransportAdapter` (real) | Negociar el enlace priorizando **Cable USB (1ª opción)** y serializar cada carga útil como `UpiicsaFrame`. |
+| `DeviceTransportOutboundPort` | `MultiChannelTransportAdapter` (simulado) / `TcpLinkTransportAdapter` (real: USB y Wi-Fi) | `MultiChannelTransportAdapter` (simulado) / `TcpLinkTransportAdapter` (real: USB y Wi-Fi) | Negociar el enlace priorizando **Cable USB (1ª opción)**, ofrecer el teléfono por Wi-Fi como alternativa (`fallbackFor`) y serializar cada carga útil como `UpiicsaFrame`. |
 | `PhoneEventStreamOutboundPort` | `DummyPhoneEventStreamAdapter` (simulado) / `SocketPhoneEventStreamAdapter` (real) | `DummyPhoneEventStreamAdapter` (simulado) / `SocketPhoneEventStreamAdapter` (real) | Entregar como `Flow` los eventos del teléfono (notificaciones, portapapeles, PCM, micrófono, cámara, vsync y latidos). |
 
 ### Capas Internas del Hexágono de Escritorio
@@ -121,7 +121,7 @@ Cada capacidad del sistema operativo define un **Puerto de Salida (`Outbound Por
 4. **Adaptadores (`adapters/`):** `os/linux`, `os/windows`, `transport` (simulado y `transport/tcp` real), `process` (`ProcessRunner`: ejecución de programas externos sin shell), `simulation` (simulador del teléfono) y `nativecore` (puente JNA hacia `libupiicsa_core_rs`, con respaldo automático a `DummyRustCoreBridge`).
    - **Preferencias (`adapters/preferences/`, IA-010):** `FileDesktopPreferencesAdapter` implementa `DesktopPreferencesOutboundPort` con un archivo `ajustes.properties` en la carpeta de configuración del usuario. El interruptor de Ajustes guarda ahí el modo de enlace; `DesktopLinkMode.resolve` da prioridad a `UPIICSA_ENLACE` / `-Dupiicsa.enlace` y el cambio se aplica al reiniciar.
    - **Integración real con el S.O. (IA-009):** cada adaptador de portapapeles, notificaciones y audio tiene una fábrica `forHost()` que detecta lo disponible (sesión Wayland/X11, `gdbus` y bus de sesión, `user32.dll`, tarjeta de sonido) y, si falta, conserva los datos en memoria. `OsAdapterFactory.createPortBundle(platform, linkMode)` usa el portapapeles y las notificaciones reales solo con el enlace real, para que el teléfono virtual no sobrescriba el portapapeles del usuario. El código neutral compartido vive fuera de `os/linux` y `os/windows`: `adapters/audio/JavaSoundPcmWriter` (hilo de reproducción con cola acotada que descarta bloques atrasados), `adapters/os/AwtClipboardAccess` y `adapters/process/ExecutableLocator`. El servicio de aplicación vigila el portapapeles cada 1 s (`runClipboardWatchLoop`) y envía al teléfono solo lo copiado durante la sesión.
-   - **Enlace real (`transport/tcp/`):** `TcpLinkSession` (servidor TCP en `127.0.0.1:47800`, un teléfono a la vez) es compartido por `TcpLinkTransportAdapter` (descubrimiento con `adb devices -l`, túnel `adb reverse`, envío de tramas) y `SocketPhoneEventStreamAdapter` (mensajes -> `PhoneEvent`, latidos con eco para medir latencia y `PhoneEvent.LinkClosed` al vencer los latidos o cerrarse el socket). `OsAdapterFactory.createLinkPorts` elige el par simulado o real según `DesktopLinkMode`.
+   - **Enlace real (`transport/tcp/`):** `TcpLinkSession` (servidor TCP en `127.0.0.1:47800`, un teléfono a la vez) es compartido por `TcpLinkTransportAdapter` (descubrimiento con `adb devices -l`, túnel `adb reverse`, envío de tramas) y `SocketPhoneEventStreamAdapter` (mensajes -> `PhoneEvent`, latidos con eco para medir latencia y `PhoneEvent.LinkClosed` al vencer los latidos o cerrarse el socket). `LinkPortsFactory.create` elige el par simulado o real según `DesktopLinkMode`. *(IA-015)* Con el Wi-Fi permitido, `TcpLinkSession` abre además `0.0.0.0:47801`, `LanServiceAdvertiser` anuncia `_upiicsa._tcp` con JmDNS y el adaptador de eventos responde al emparejamiento, activa el cifrado, anuncia los códecs (`CodecSupport`) y decodifica Opus con `libopus` (`JnaOpusDecoderFactory`).
 5. **Presentación (`ui/`):** `DesktopPanelController` traduce gestos en llamadas a los puertos de entrada y mantiene estado local de navegación y borradores; las pantallas (`ui/screens/`) solo observan estado.
 6. **Raíz de composición (`bootstrap/DesktopApplication.kt`):** Único punto que conoce `OsAdapterFactory`; crea la ventana, el ícono y la bandeja del sistema.
 
@@ -201,15 +201,23 @@ Primer byte = etiqueta; textos UTF-8 con prefijo `u16`; booleanos estrictos 0/1;
 | `0x30` | Cámara / micrófono / cámara trasera (orden en ambos sentidos) | 4 |
 | `0x31` | Cuadro de cámara: secuencia `u32`, ancho y alto `u16`, JPEG con prefijo `u32` *(v2)* | 4 |
 | `0x40` | Music Mode + ganancia en milésimas (orden en ambos sentidos) | 5 |
+| `0x32` | Cuadro H.264 de la cámara: secuencia `u32`, clave, giro `u16` (0/90/180/270), ancho, alto, datos *(v2)* | 4 |
+| `0x33` | Unidad NAL H.264 de la pantalla del ordenador: secuencia, ancho, alto, datos *(v2)* | 3 |
+| `0x34` | Orden de monitor secundario en ambos sentidos: activo, ancho, alto, fps, retorno táctil *(v2)* | 3 |
 | `0x41` | Bloque PCM 16 bits LE: flujo (1 Music Mode → canal 5, 2 micrófono → canal 4), secuencia `u32`, frecuencia `u32`, canales `u8` (1–2), muestras con prefijo `u32` (máx. 4 MiB) *(v2)* | 5 / 4 |
 | `0x50` | Saludo de enlace (dirección, nombre, PIN, versión de protocolo `u16`; actual: **2**) | 6 |
 | `0x51` | Compromiso de emparejamiento del teléfono: SHA-256 (32 bytes, prefijo `u32`) de su clave pública y su nonce *(v2)* | 6 |
+| `0x42` | Paquete Opus: flujo, secuencia, frecuencia, canales, datos *(v2)* | 5 / 4 |
 | `0x52` | Clave pública ECDH P-256 (X.509) y nonce de 16 bytes, ambos con prefijo `u32` *(v2)* | 6 |
+| `0x53` | Confirmación del PIN por el usuario *(v2, viaja cifrada)* | 6 |
+| `0x54` | Códecs que acepta el ordenador (H.264, Opus) *(v2)* | 6 |
 | `0x60` | Latido con marca de tiempo | 6 |
+| `0x70` | Toque en la tablet: acción (0/1/2) y coordenadas normalizadas en diezmilésimas *(v2)* | 3 |
+| `0x7F` | Mensaje sellado AES-256-GCM (el resto de la carga es el cifrado del mensaje interior) *(v2)* | canal del mensaje interior |
 
 ### 5.3 Enlace TCP (`shared/src/jvmCommonMain/.../link/FrameSocketChannel.kt`)
 
-Código compartido por escritorio y Android (conjunto intermedio `jvmCommonMain`). Cada mensaje se serializa con el core (`encodeFrame`) y las lecturas parciales se reensamblan con `FrameReassembler` (paridad Kotlin de `stream_decoder.rs`, validación CRC32 delegada al core). El ordenador envía `Heartbeat` cada 1 s, el teléfono lo devuelve y la latencia es la mitad del viaje redondo; sin tráfico durante 3 s el enlace se cierra. Cancelar la recolección de `incoming()` cierra el socket para liberar el hilo lector. El servidor escucha solo en loopback hasta contar con mTLS (v0.4.0). Si el saludo del otro extremo trae una versión de protocolo distinta de `PROTOCOL_VERSION`, el enlace se cierra con el motivo «Versión de protocolo incompatible».
+Código compartido por escritorio y Android (conjunto intermedio `jvmCommonMain`). Cada mensaje se serializa con el core (`encodeFrame`) y las lecturas parciales se reensamblan con `FrameReassembler` (paridad Kotlin de `stream_decoder.rs`, validación CRC32 delegada al core). El ordenador envía `Heartbeat` cada 1 s, el teléfono lo devuelve y la latencia es la mitad del viaje redondo; sin tráfico durante 3 s el enlace se cierra. Cancelar la recolección de `incoming()` cierra el socket para liberar el hilo lector. Tras el emparejamiento ambos extremos activan `enableEncryption` y todo mensaje salvo saludo, emparejamiento y latidos viaja sellado con AES-256-GCM (ver [`SEGURIDAD.md`](SEGURIDAD.md) §5). El servidor USB escucha en loopback; el de Wi-Fi solo si el usuario lo permite. Si el saludo del otro extremo trae una versión de protocolo distinta de `PROTOCOL_VERSION`, el enlace se cierra con el motivo «Versión de protocolo incompatible».
 
 La compatibilidad Kotlin ↔ Rust se garantiza con vectores de referencia idénticos en `core-rust/src/lib.rs`, `core-rust/src/protocol.rs` y `shared/src/commonTest/`.
 
@@ -270,7 +278,7 @@ UPIICSA-Connect/
 │       │   │   ├── viewmodel/          ViewModel: estado único StateFlow + eventos de UI
 │       │   │   └── model/              Model: repositorios y fuentes de datos
 │       │   │       ├── notifications/  NotificationListenerService + hub del proceso
-│       │   │       ├── media/          Captura real de audio y cámara y envío al ordenador (IA-014)
+│       │   │       ├── media/          Captura (H.264, Opus, JPEG/PCM), envío y decodificación del monitor (IA-014/015)
 │       │   │       ├── permissions/    Permisos en tiempo de ejecución: reglas y verificación (IA-014)
 │       │   │       ├── service/        Servicio en primer plano y notificación de estado (IA-014)
 │       │   │       └── nativecore/     Puente JNI hacia el core Rust
@@ -292,7 +300,7 @@ UPIICSA-Connect/
 │       ├── domain/                     Agregado de sesión y eventos del teléfono
 │       ├── ports/inbound|outbound/     Casos de uso e interfaces hacia el S.O.
 │       ├── application/                Servicio de aplicación (StateFlow)
-│       ├── adapters/                   os/linux, os/windows, transport, audio, process, preferences, nativecore, simulation
+│       ├── adapters/                   os/linux, os/windows, transport (tcp, lan), audio (Java Sound, Opus), process, preferences, nativecore, simulation
 │       ├── ui/                         Controlador de presentación y 7 pantallas
 │       └── bootstrap/                  Raíz de composición (ventana, bandeja)
 ├── core-rust/src/                      Core nativo: transport, protocol, stream_decoder, link_supervisor,
@@ -363,6 +371,12 @@ flowchart TB
         end
         NLS["«Service» UpiicsaNotificationListenerService"]
         FGS["«Service» LinkForegroundService<br/>(notificación de estado)"]
+        NSD["AndroidLanDiscoveryRepository (NsdManager)"]
+        DEC["AndroidDisplayDecoder (MediaCodec → SurfaceView)"]
+        MED["RealMediaStreamer (H.264, Opus, PCM)"]
+        VM --> NSD
+        VM --> DEC
+        VM --> MED
         RF["AndroidLinkForegroundRepository"]
         RPm["AndroidPermissionRepository"]
         VM --> RF --> FGS
