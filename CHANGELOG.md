@@ -17,8 +17,14 @@ Todas las versiones se publican en la sección *Releases* del repositorio. Las v
 - Interruptor «Enlace real por cable USB» en Ajustes del escritorio (se aplica al reiniciar; `UPIICSA_ENLACE` tiene prioridad).
 - Android (con el enlace real): espejo de las notificaciones reales del teléfono con respuesta en línea, «marcar como leída» y descarte desde la PC (requiere conceder el acceso a notificaciones), y portapapeles real del sistema. Aún sin probar en un dispositivo físico.
 
+- Documentación técnica por tema en `docs/` con índice (`docs/README.md`), capturas comentadas, diagramas de navegación, componentes y ER, y auditoría del código generado con IA.
+- Accesibilidad: los interruptores se anuncian con su título y descripción y toda la fila es táctil; el PIN se lee dígito por dígito; los medidores informan su porcentaje; el mensaje de estado de Android se anuncia al cambiar.
+
 ### Cambiado
 - El portapapeles y las notificaciones del sistema solo se usan con el enlace real; con el teléfono simulado siguen en memoria para no sobrescribir el portapapeles del usuario.
+
+### Corregido
+- La pantalla de portapapeles del escritorio ya no afirma que el texto viaja cifrado (el enlace por USB aún no usa TLS).
 
 ---
 

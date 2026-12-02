@@ -2,7 +2,7 @@
 
 Este documento controla el avance real del proyecto **UPIICSA-Connect**, detalla los entregables de cada fase y establece el porcentaje verificado de cumplimiento. Toda modificación al código fuente o a los contratos debe reflejarse aquí conforme a [`CONTRIBUTING.md`](../CONTRIBUTING.md).
 
-> **Última actualización:** 2026-11-24 — intervenciones **IA-007** a **IA-013** (ver [`BITACORA_IA.md`](BITACORA_IA.md)). Primera liberación: **`v0.1.0-alpha`** (ver [`CHANGELOG.md`](../CHANGELOG.md)).
+> **Última actualización:** 2026-12-02 — intervención **IA-014** (documentación técnica por tema; ver [`docs/README.md`](README.md) y [`BITACORA_IA.md`](BITACORA_IA.md)). Primera liberación: **`v0.1.0-alpha`** (ver [`CHANGELOG.md`](../CHANGELOG.md)).
 
 ---
 
@@ -34,6 +34,7 @@ Este documento controla el avance real del proyecto **UPIICSA-Connect**, detalla
 - [x] Creación de bitácora obligatoria de auditoría para intervenciones de IA (`docs/BITACORA_IA.md`).
 - [x] *(IA-006)* Gradle Wrapper 8.10.2 versionado (`gradlew`, `gradlew.bat`) y script de entorno GNU/Linux (`scripts/setup-cloud-env.sh`).
 - [x] *(IA-006)* Sistema visual ampliado: tipografía, formas, colores semánticos y biblioteca de componentes Compose compartidos (`shared/.../ui/components/`).
+- [x] *(IA-014)* Documentación técnica por tema en `docs/` (índice en `docs/README.md`), historial de commits generado por script y auditoría del código generado con IA; accesibilidad de los componentes compartidos (interruptores, PIN, medidores y región viva de estado).
 
 ### Fase 2: Core Nativo Rust (Señales y Conectividad) — **90% Completada**
 - [x] Crate `core-rust` sin dependencias externas (`std`) para compilación determinista y segura.
@@ -126,6 +127,21 @@ Este documento controla el avance real del proyecto **UPIICSA-Connect**, detalla
 | Instaladores con core nativo | **Cumple** | `.deb`/`.AppImage` verificados localmente (binario incluido y cargado: `native=true version=0.3.0`); `.msi` verificado en el runner Windows de CI |
 
 ---
+
+## Requisitos de Documentación
+
+Los 24 temas de documentación solicitados por el líder del proyecto (2026-12-02) se mapean a su documento en [`docs/README.md`](README.md). Por decisión del líder, lo que el plan de fases no contempla se documenta como **No aplica** con justificación, sin implementarse: base de datos local (Room), DataStore en Android, backend remoto, multimedia en la nube y cola de sincronización Pendiente/Sincronizado (ver [`DATOS_PERSISTENCIA_Y_SINCRONIZACION.md`](DATOS_PERSISTENCIA_Y_SINCRONIZACION.md)).
+
+## Lista de Verificación con Dispositivo Físico
+
+Pendiente para la sesión con teléfono conectado (no se usa emulador):
+
+- [ ] Instalar el APK debug (`adb install -r`) y abrir la app sin fallas (`adb logcat`).
+- [ ] Enlace real por USB: `adb reverse`, **Conectar** en ambos equipos, PIN igual en ambos, latidos y desconexión.
+- [ ] Acceso a notificaciones: caso denegado (tarjeta y botón) y concedido (espejo, respuesta en línea, marcar leída, descartar desde la PC).
+- [ ] Portapapeles en ambos sentidos, relectura al volver a primer plano y botón «Enviar portapapeles del teléfono».
+- [ ] Accesibilidad con TalkBack y *Accessibility Scanner* en las 5 pestañas.
+- [ ] Capturas de cada vista en claro y oscuro en `docs/capturas/android/` y comentarios en `UI_NAVEGACION_Y_ACCESIBILIDAD.md` §5.2.
 
 ## Hoja de Ruta de Pendientes por Versión
 

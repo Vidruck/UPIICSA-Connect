@@ -38,6 +38,7 @@ Plataforma multiplataforma de convergencia y continuidad entre equipos de escrit
 
 ## Documentación Técnica y Seguimiento
 
+- [`docs/README.md`](docs/README.md) — **Índice de la documentación técnica por tema** (plataforma, ciclo de vida, arquitectura, navegación, accesibilidad, permisos, datos, seguridad, historial y auditoría IA).
 - [`docs/PLAN_DE_FASES.md`](docs/PLAN_DE_FASES.md) — Plan maestro por fases y grado real de cumplimiento actual.
 - [`docs/ARQUITECTURA_Y_CAPAS.md`](docs/ARQUITECTURA_Y_CAPAS.md) — Diagramas y especificación de capas, infraestructura y puertos/adaptadores.
 - [`docs/CONTRATOS_DUMMY.md`](docs/CONTRATOS_DUMMY.md) — Inventario explícito de contratos dummy y datos hardcodeados para pruebas.

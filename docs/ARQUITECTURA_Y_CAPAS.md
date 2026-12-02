@@ -2,7 +2,7 @@
 
 Este documento detalla la organización estructural de **UPIICSA-Connect**, justificando la separación de responsabilidades entre el núcleo de alto rendimiento en **Rust**, la capa común en **Kotlin Multiplatform**, la arquitectura **Ports & Adapters (Hexagonal)** en escritorio (**Windows** y **GNU/Linux**) y el patrón **MVVM** en **Android**.
 
-> Actualizado en la intervención **IA-007** (2026-11-24).
+> Actualizado en la intervención **IA-014** (2026-12-02): se agregan la estructura de carpetas (§8), la justificación del patrón MVVM + Repository (§9) y el diagrama de componentes de la app Android (§10).
 
 ---
 
@@ -245,3 +245,149 @@ Definido de forma centralizada en `shared/src/commonMain/kotlin/mx/ipn/upiicsa/c
 | `.github/workflows/release.yml` | Etiqueta `v*` (publica) o manual (solo compila) | `.deb`, `.AppImage`, `.tar.gz` (Ubuntu 22.04); `.msi`, `.zip` (Windows); APK firmado (secretos `UPIICSA_ANDROID_KEYSTORE_B64`, `UPIICSA_KEYSTORE_PASSWORD`, `UPIICSA_KEY_ALIAS`, `UPIICSA_KEY_PASSWORD`); `SHA256SUMS.txt` y liberación con notas de `CHANGELOG.md`. |
 
 Los instaladores de escritorio empaquetan el core mediante `appResources` (tarea `stageRustCore`); en tiempo de ejecución `NativeCoreLoader` busca, en orden: `-Dupiicsa.core.lib.path` / `UPIICSA_CORE_LIB`, la carpeta `compose.application.resources.dir` y la ruta de bibliotecas del sistema.
+
+---
+
+## 8. Estructura de Carpetas y Capas Arquitectónicas
+
+```text
+UPIICSA-Connect/
+├── androidApp/                         App Android (MVVM + Repository)
+│   ├── build.gradle.kts                minSdk 26 / targetSdk 34, Compose, tarea buildRustAndroidCore
+│   └── src/
+│       ├── main/
+│       │   ├── AndroidManifest.xml     Permisos, MainActivity, servicios
+│       │   ├── kotlin/mx/ipn/upiicsa/connect/android/
+│       │   │   ├── MainActivity.kt     View: única Activity (punto de entrada y ciclo de vida)
+│       │   │   ├── ui/                 View: pantallas Compose sin lógica de negocio
+│       │   │   ├── viewmodel/          ViewModel: estado único StateFlow + eventos de UI
+│       │   │   └── model/              Model: repositorios y fuentes de datos
+│       │   │       ├── notifications/  NotificationListenerService + hub del proceso
+│       │   │       └── nativecore/     Puente JNI hacia el core Rust
+│       │   └── res/                    Recursos (strings, colores, temas día/noche, íconos adaptables)
+│       └── test/                       Pruebas JVM (repositorios y ViewModel sin emulador)
+├── shared/                             Kotlin Multiplatform (desktop + android)
+│   └── src/
+│       ├── commonMain/.../shared/
+│       │   ├── model/                  Modelos de dominio transversales (ConnectionModels.kt)
+│       │   ├── protocol/               Códec binario, canales, reensamblador, contrato del core
+│       │   ├── ui/theme/               Tema UPIICSA-IPN claro/oscuro
+│       │   ├── ui/components/          Componentes Compose reutilizables
+│       │   └── util/                   Formateadores de presentación
+│       ├── jvmCommonMain/.../link/     FrameSocketChannel (TCP compartido escritorio/Android)
+│       ├── commonTest/                 Pruebas del códec y paridad con Rust
+│       └── desktopTest/                Pruebas del canal TCP
+├── desktopApp/                         Escritorio Windows / GNU/Linux (Ports & Adapters)
+│   └── src/desktopMain/kotlin/.../desktop/
+│       ├── domain/                     Agregado de sesión y eventos del teléfono
+│       ├── ports/inbound|outbound/     Casos de uso e interfaces hacia el S.O.
+│       ├── application/                Servicio de aplicación (StateFlow)
+│       ├── adapters/                   os/linux, os/windows, transport, audio, process, preferences, nativecore, simulation
+│       ├── ui/                         Controlador de presentación y 7 pantallas
+│       └── bootstrap/                  Raíz de composición (ventana, bandeja)
+├── core-rust/src/                      Core nativo: transport, protocol, stream_decoder, link_supervisor,
+│                                       audio_jitter, pairing, signal_dsp, ffi_bridge (C-ABI), jni_bridge (Android)
+├── docs/                               Documentación técnica (ver docs/README.md)
+├── packaging/                          Íconos e instalador AppImage
+├── scripts/                            Entorno, símbolos JNI, historial de commits
+└── .github/workflows/                  CI (ci.yml) y liberación (release.yml)
+```
+
+### Capas de la app Android
+
+| Capa | Paquete | Responsabilidad | Depende de |
+| :--- | :--- | :--- | :--- |
+| **View** | `MainActivity`, `ui/` | Dibujar el estado y reenviar gestos como llamadas a funciones del ViewModel. | `viewmodel/`, `shared/ui` |
+| **ViewModel** | `viewmodel/` | Mantener `AndroidConnectionUiState` (fuente única de verdad de la pantalla), orquestar corrutinas y decidir qué repositorio usar (simulado o real). | `model/`, `shared/model` |
+| **Model / Repository** | `model/` | Encapsular cada fuente de datos: enlace TCP, notificaciones del sistema, portapapeles, medios, emparejamiento y core nativo. | `shared/protocol`, `shared/link`, APIs de Android |
+| **Core nativo** | `model/nativecore/` + `core-rust` | Tramas CRC32, DSP y PIN mediante JNI, con respaldo `DummyRustCoreBridge`. | `RustCoreBridgeContract` |
+
+---
+
+## 9. Patrón Arquitectónico: MVVM + Repository (Android) y su Justificación
+
+La app Android implementa **MVVM (Model–View–ViewModel) con el patrón Repository**:
+
+```mermaid
+flowchart LR
+    V["View<br/>MainActivity + Compose"] -- "eventos (onConnect, onToggle…)" --> VM["ViewModel<br/>AndroidConnectionViewModel"]
+    VM -- "StateFlow&lt;UiState&gt;" --> V
+    VM -- "suspend / Flow" --> R["Repositories<br/>Socket, Notificaciones, Portapapeles, Medios, Emparejamiento"]
+    R --> DS["Fuentes de datos<br/>Socket TCP · NotificationListenerService · ClipboardManager · core Rust (JNI)"]
+```
+
+**Por qué MVVM + Repository y no MVC o MVP:**
+
+| Criterio | MVC | MVP | **MVVM + Repository (elegido)** |
+| :--- | :--- | :--- | :--- |
+| Encaje con Compose | La Activity actúa como controlador y vista a la vez; con Compose se mezcla lógica en la UI. | El Presenter llama a la vista por interfaz (`view.showX()`), modelo imperativo opuesto a Compose. | Compose es declarativo: la vista solo **observa un estado** (`collectAsStateWithLifecycle`), exactamente lo que expone el ViewModel. |
+| Ciclo de vida | El controlador muere con la Activity (rotación = pérdida de estado y de sockets). | El Presenter debe separarse/reconectarse manualmente a la vista. | `ViewModel` de Jetpack **sobrevive a cambios de configuración**; `viewModelScope` cancela las corrutinas al destruirse. El enlace TCP no se reabre al rotar. |
+| Pruebas | Lógica atada a la Activity: requiere instrumentación. | Presenter probable, pero con *mocks* de la vista. | ViewModel y repositorios se prueban en la **JVM sin emulador** (`AndroidConnectionViewModelRealTest`, `AndroidSocketLinkRepositoryTest`, `NotificationListenerHubTest`). |
+| Sustitución de fuentes | — | — | Cada repositorio oculta su fuente: el ViewModel alterna entre el **teléfono/PC simulados** y el **enlace real** (`notificationSource()`), y entre el core nativo y `DummyRustCoreBridge`, sin cambiar la vista. |
+| Coherencia con el escritorio | — | — | El escritorio usa Ports & Adapters con un servicio que también expone `StateFlow`; ambos lados comparten modelos, protocolo y componentes desde `shared`. |
+
+Reglas que se cumplen y verifican en revisión:
+1. La vista **no** importa repositorios ni APIs de red; solo recibe `uiState` y lambdas (`viewModel::connectToDesktop`).
+2. El ViewModel **no** referencia `Activity`, `Composable` ni recursos; recibe un `Context` de aplicación solo en la fábrica para construir repositorios del sistema.
+3. Los repositorios exponen funciones `suspend` y `Flow`; no conocen el estado de la UI.
+4. El estado es **inmutable** (`data class` + `copy`) y se actualiza atómicamente con `MutableStateFlow.update`.
+
+---
+
+## 10. Diagrama de Componentes de la Aplicación
+
+```mermaid
+flowchart TB
+    subgraph Telefono["Teléfono Android (androidApp)"]
+        direction TB
+        MA["«Activity» MainActivity"]
+        UI["«Compose» AndroidConnectionPanelScreen<br/>+ 5 pestañas"]
+        VM["«ViewModel» AndroidConnectionViewModel"]
+        subgraph Repos["«Repository»"]
+            RS["AndroidSocketLinkRepository"]
+            RN["AndroidSystemNotificationRepository<br/>/ AndroidNotificationBridgeRepository (simulado)"]
+            RC["AndroidSystemClipboardRepository"]
+            RM["AndroidMediaStreamRepository"]
+            RP["AndroidPairingRepository"]
+            RD["AndroidDeviceRepository (simulado)"]
+        end
+        NLS["«Service» UpiicsaNotificationListenerService"]
+        HUB["NotificationListenerHub"]
+        JNI["JniRustCoreBridge → libupiicsa_core_rs.so"]
+        MA --> UI --> VM --> Repos
+        RN --> HUB
+        NLS --> HUB
+        RS --> FSC
+        RS --> JNI
+        RM --> JNI
+        RP --> JNI
+    end
+
+    subgraph Compartido["shared (KMP)"]
+        FSC["FrameSocketChannel"]
+        CODEC["ChannelMessageCodec + FrameReassembler"]
+        THEME["UpiicsaTheme + ui/components"]
+        FSC --> CODEC
+    end
+
+    subgraph PC["Ordenador (desktopApp)"]
+        TCP["TcpLinkSession :47800 (loopback)"]
+        ADB["AdbDeviceBridge (adb reverse)"]
+        SVC["DesktopConnectionService"]
+        OS["Adaptadores del S.O.<br/>(notificaciones, portapapeles, audio, cámara)"]
+        TCP --> SVC --> OS
+        ADB -.-> TCP
+    end
+
+    UI -.-> THEME
+    FSC <== "cable USB · túnel adb reverse · tramas UpiicsaFrame" ==> TCP
+    SO["Android OS<br/>(NotificationManager, ClipboardManager)"]
+    NLS --- SO
+    RC --- SO
+```
+
+Interfaces entre componentes:
+- **View ↔ ViewModel:** `StateFlow<AndroidConnectionUiState>` (salida) y funciones públicas del ViewModel (entrada).
+- **ViewModel ↔ Repositorios:** funciones `suspend` y `Flow` (`events()`, `incomingNotifications()`, `changes()`).
+- **Repositorios ↔ core:** `RustCoreBridgeContract` (JNI o simulado).
+- **Teléfono ↔ Ordenador:** protocolo binario de §5 sobre TCP; en el cable USB, `adb reverse tcp:47800 tcp:47800`.
