@@ -19,10 +19,18 @@ import java.net.SocketTimeoutException
 class TcpLinkSession(
     private val rustCore: RustCoreBridgeContract,
     private val requestedPort: Int = UpiicsaLinkDefaults.TCP_PORT,
-    private val bindAddress: InetAddress = InetAddress.getLoopbackAddress()
+    private val bindAddress: InetAddress = InetAddress.getLoopbackAddress(),
+    private val lanPort: Int? = null
 ) : Closeable {
 
     private var serverSocket: ServerSocket? = null
+    private var lanServerSocket: ServerSocket? = null
+
+    /**
+     * Indica si se aceptan teléfonos por Wi-Fi en la red local.
+     */
+    val lanEnabled: Boolean
+        get() = lanPort != null
 
     @Volatile
     private var channel: FrameSocketChannel? = null
@@ -41,12 +49,32 @@ class TcpLinkSession(
     }
 
     /**
+     * Abre la escucha en todas las interfaces para Wi-Fi y retorna el puerto efectivo; `null` si el Wi-Fi no se permitió.
+     */
+    @Synchronized
+    fun listenLan(): Int? {
+        val port = lanPort ?: return null
+        val server = lanServerSocket ?: ServerSocket().apply {
+            reuseAddress = true
+            // [DECISIÓN TÉCNICA]: Por Wi-Fi solo se escucha si el usuario lo permitió; el canal se cifra tras el emparejamiento y no circulan datos hasta confirmar el PIN en ambos equipos.
+            bind(InetSocketAddress(port), 1)
+        }.also { lanServerSocket = it }
+        return server.localPort
+    }
+
+    /**
      * Espera a que el teléfono se conecte (máximo `timeoutMs`) reemplazando cualquier canal anterior; `null` si no llegó.
+     * Con `TransportType.WIFI_LAN` espera en el puerto de la red local.
      */
     suspend fun awaitPhone(medium: TransportType, timeoutMs: Int): FrameSocketChannel? = withContext(Dispatchers.IO) {
         closeChannel()
-        listen()
-        val server = checkNotNull(serverSocket)
+        val server = if (medium == TransportType.WIFI_LAN) {
+            listenLan() ?: return@withContext null
+            checkNotNull(lanServerSocket)
+        } else {
+            listen()
+            checkNotNull(serverSocket)
+        }
         server.soTimeout = timeoutMs
         try {
             val socket = server.accept()
@@ -78,5 +106,7 @@ class TcpLinkSession(
         closeChannel()
         serverSocket?.close()
         serverSocket = null
+        lanServerSocket?.close()
+        lanServerSocket = null
     }
 }

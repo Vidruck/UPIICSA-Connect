@@ -93,6 +93,7 @@ fun AndroidConnectionPanelScreen(viewModel: AndroidConnectionViewModel) {
                         onDisconnect = viewModel::disconnectDesktop,
                         onRescan = viewModel::cargarEstadoInicial,
                         onRealLinkToggle = viewModel::setRealLinkEnabled,
+                        onConfirmPairing = viewModel::confirmPairing,
                         onRetryPermission = viewModel::retryPermissions
                     )
                     AndroidTab.AVISOS -> AvisosTab(

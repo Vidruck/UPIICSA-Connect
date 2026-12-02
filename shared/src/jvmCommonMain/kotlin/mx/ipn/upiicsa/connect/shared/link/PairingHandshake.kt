@@ -56,20 +56,27 @@ object PairingCrypto {
         MessageDigest.getInstance("SHA-256").digest(publicKey + nonce)
 
     /**
-     * Código de 6 dígitos (0..999 999) que ambos usuarios comparan; `null` si la clave del otro extremo es inválida.
+     * Código de 6 dígitos (0..999 999) que ambos usuarios comparan y claves de sesión AES-256 derivadas con HKDF del
+     * mismo secreto; `null` si la clave del otro extremo es inválida.
      */
-    fun shortAuthenticationString(
+    fun derive(
         own: PairingKeyMaterial,
         peerPublicKey: ByteArray,
         phoneKey: ChannelMessage.PairingKey,
         desktopKey: ChannelMessage.PairingKey
-    ): Int? = try {
+    ): PairingOutcome? = try {
         val peer = KeyFactory.getInstance("EC").generatePublic(X509EncodedKeySpec(peerPublicKey))
         val agreement = KeyAgreement.getInstance("ECDH")
         agreement.init(own.keyPair.private)
         agreement.doPhase(peer, true)
+        val secret = agreement.generateSecret()
+        val transcript = MessageDigest.getInstance("SHA-256").digest(phoneKey.publicKey + desktopKey.publicKey + phoneKey.nonce + desktopKey.nonce)
+        val keys = SessionKeys(
+            phoneToDesktop = Hkdf.derive(secret, transcript, "UPIICSA-telefono-a-ordenador".encodeToByteArray()),
+            desktopToPhone = Hkdf.derive(secret, transcript, "UPIICSA-ordenador-a-telefono".encodeToByteArray())
+        )
         val mac = Mac.getInstance("HmacSHA256")
-        mac.init(SecretKeySpec(agreement.generateSecret(), "HmacSHA256"))
+        mac.init(SecretKeySpec(secret, "HmacSHA256"))
         mac.update(SAS_LABEL)
         mac.update(phoneKey.publicKey)
         mac.update(desktopKey.publicKey)
@@ -78,7 +85,7 @@ object PairingCrypto {
         val digest = mac.doFinal()
         val value = ((digest[0].toLong() and 0xFF) shl 24) or ((digest[1].toLong() and 0xFF) shl 16) or
             ((digest[2].toLong() and 0xFF) shl 8) or (digest[3].toLong() and 0xFF)
-        (value % 1_000_000L).toInt()
+        PairingOutcome((value % 1_000_000L).toInt(), keys)
     } catch (error: GeneralSecurityException) {
         null
     } catch (error: IllegalArgumentException) {
@@ -100,11 +107,12 @@ class PhonePairing(private val material: PairingKeyMaterial = PairingKeyMaterial
     fun commit(): ChannelMessage.PairingCommit = ChannelMessage.PairingCommit(PairingCrypto.commitment(ownKey.publicKey, ownKey.nonce))
 
     /**
-     * Procesa la clave del ordenador: retorna la clave propia a revelar y el código SAS, o `null` si la clave es inválida.
+     * Procesa la clave del ordenador: retorna la clave propia a revelar y el resultado (PIN y claves), o `null` si la
+     * clave es inválida.
      */
-    fun onDesktopKey(desktopKey: ChannelMessage.PairingKey): Pair<ChannelMessage.PairingKey, Int>? {
-        val sas = PairingCrypto.shortAuthenticationString(material, desktopKey.publicKey, ownKey, desktopKey) ?: return null
-        return ownKey to sas
+    fun onDesktopKey(desktopKey: ChannelMessage.PairingKey): Pair<ChannelMessage.PairingKey, PairingOutcome>? {
+        val outcome = PairingCrypto.derive(material, desktopKey.publicKey, ownKey, desktopKey) ?: return null
+        return ownKey to outcome
     }
 }
 
@@ -129,15 +137,15 @@ class DesktopPairing(private val material: PairingKeyMaterial = PairingKeyMateri
     }
 
     /**
-     * Verifica la clave revelada por el teléfono y retorna el código SAS; `null` si no hubo compromiso, si no coincide
-     * (posible intermediario) o si la clave es inválida.
+     * Verifica la clave revelada por el teléfono y retorna el PIN y las claves; `null` si no hubo compromiso, si no
+     * coincide (posible intermediario) o si la clave es inválida.
      */
-    fun onPhoneKey(phoneKey: ChannelMessage.PairingKey): Int? {
+    fun onPhoneKey(phoneKey: ChannelMessage.PairingKey): PairingOutcome? {
         val expected = phoneCommitment ?: return null
         if (!MessageDigest.isEqual(expected, PairingCrypto.commitment(phoneKey.publicKey, phoneKey.nonce))) {
             return null
         }
-        return PairingCrypto.shortAuthenticationString(material, phoneKey.publicKey, phoneKey, ownKey)
+        return PairingCrypto.derive(material, phoneKey.publicKey, phoneKey, ownKey)
     }
 
     private companion object {

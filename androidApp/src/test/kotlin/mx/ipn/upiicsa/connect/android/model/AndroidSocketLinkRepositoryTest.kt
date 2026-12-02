@@ -103,7 +103,7 @@ class AndroidSocketLinkRepositoryTest {
                 desktop.incoming().take(3).collect { message ->
                     when (message) {
                         is ChannelMessage.PairingCommit -> desktop.send(assertNotNull(pairing.onCommit(message)))
-                        is ChannelMessage.PairingKey -> desktopPin = pairing.onPhoneKey(message)
+                        is ChannelMessage.PairingKey -> desktopPin = pairing.onPhoneKey(message)?.pin
                         else -> Unit
                     }
                 }

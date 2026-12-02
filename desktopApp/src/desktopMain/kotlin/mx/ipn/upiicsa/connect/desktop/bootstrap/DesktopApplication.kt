@@ -1,5 +1,6 @@
 package mx.ipn.upiicsa.connect.desktop.bootstrap
 
+import kotlin.system.exitProcess
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -21,7 +22,16 @@ import mx.ipn.upiicsa.connect.shared.ui.components.UpiicsaBrandPainter
 /**
  * Raíz de composición del escritorio: único punto que conoce la fábrica de adaptadores y arranca la ventana principal.
  */
-fun main() = application {
+fun main() {
+    runApplication()
+    // [DECISIÓN TÉCNICA]: JmDNS y otros hilos de biblioteca no son demonios; al cerrar la ventana se termina el proceso explícitamente (los ganchos de apagado retiran el anuncio en la red).
+    exitProcess(0)
+}
+
+/**
+ * Ventana, bandeja y ciclo de vida de la interfaz del escritorio.
+ */
+private fun runApplication() = application {
     val platform = remember { OsAdapterFactory.detectHostPlatform() }
     val service = remember { OsAdapterFactory.createDesktopService(platform) }
     val scope = rememberCoroutineScope()

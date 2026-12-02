@@ -85,12 +85,17 @@ class SocketPhoneEventStreamAdapter(
                     }
                 }
             } else if (message is ChannelMessage.PairingKey) {
-                val pin = pairing.onPhoneKey(message)
-                if (pin == null) {
+                val outcome = pairing.onPhoneKey(message)
+                if (outcome == null) {
                     closeReason.set("Emparejamiento rechazado: la clave del teléfono no coincide con su compromiso (posible intermediario)")
                     link.close()
                 } else {
-                    send(PhoneEvent.PairingVerified(pin))
+                    link.enableEncryption(outcome.keys.desktopCipher())
+                    send(PhoneEvent.PairingVerified(outcome.pin))
+                }
+            } else if (message is ChannelMessage.PairingConfirm) {
+                if (message.confirmed && link.isEncrypted) {
+                    send(PhoneEvent.PhoneConfirmedPairing)
                 }
             } else {
                 toPhoneEvent(message)?.let { send(it) }

@@ -25,7 +25,7 @@ class TcpLinkTransportAdapter(
      * Lista los teléfonos conectados por cable con depuración USB autorizada.
      */
     override suspend fun discoverDevices(): List<RemoteDeviceDescriptor> = withContext(Dispatchers.IO) {
-        adb.listDevices().map { device ->
+        val usb = adb.listDevices().map { device ->
             RemoteDeviceDescriptor(
                 deviceId = ADB_ID_PREFIX + device.serial,
                 deviceName = "${device.model} (USB ADB)",
@@ -35,7 +35,14 @@ class TcpLinkTransportAdapter(
                 preferredTransport = TransportType.USB_CABLE
             )
         }
+        if (session.lanEnabled) usb + WIFI_DEVICE else usb
     }
+
+    /**
+     * Si cae el cable USB y el Wi-Fi está permitido, el teléfono puede volver a conectarse por la red local.
+     */
+    override fun fallbackFor(device: RemoteDeviceDescriptor): RemoteDeviceDescriptor? =
+        WIFI_DEVICE.takeIf { session.lanEnabled && device.deviceId != WIFI_DEVICE.deviceId }
 
     /**
      * Abre el servidor, crea el túnel USB para dispositivos ADB y espera la conexión de la app Android.
@@ -55,7 +62,8 @@ class TcpLinkTransportAdapter(
             reversedSerial = serial
             reversedPort = port
         }
-        val channel = session.awaitPhone(TransportType.USB_CABLE, acceptTimeoutMs)
+        val medium = if (device.deviceId == WIFI_DEVICE.deviceId) TransportType.WIFI_LAN else TransportType.USB_CABLE
+        val channel = session.awaitPhone(medium, acceptTimeoutMs)
         if (channel == null) {
             releaseTunnel()
         }
@@ -98,6 +106,18 @@ class TcpLinkTransportAdapter(
          * Prefijo de los identificadores de dispositivos descubiertos con `adb`.
          */
         const val ADB_ID_PREFIX = "adb:"
+
+        /**
+         * Descriptor genérico del teléfono que se conecta por Wi-Fi (se identifica con el emparejamiento).
+         */
+        val WIFI_DEVICE = RemoteDeviceDescriptor(
+            deviceId = "wifi-lan",
+            deviceName = "Teléfono por Wi-Fi (red local)",
+            modelName = "Se identifica al emparejar",
+            androidSdkVersion = null,
+            availableTransports = listOf(TransportType.WIFI_LAN),
+            preferredTransport = TransportType.WIFI_LAN
+        )
 
         private const val DEFAULT_ACCEPT_TIMEOUT_MS = 30_000
     }

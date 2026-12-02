@@ -96,6 +96,12 @@ pub enum ChannelMessage {
         public_key: Vec<u8>,
         nonce: Vec<u8>,
     },
+    PairingConfirm {
+        confirmed: bool,
+    },
+    Sealed {
+        ciphertext: Vec<u8>,
+    },
 }
 
 /// Errores de codificación o decodificación de mensajes de aplicación.
@@ -124,6 +130,8 @@ mod tag {
     pub const HANDSHAKE_HELLO: u8 = 0x50;
     pub const PAIRING_COMMIT: u8 = 0x51;
     pub const PAIRING_KEY: u8 = 0x52;
+    pub const PAIRING_CONFIRM: u8 = 0x53;
+    pub const SEALED: u8 = 0x7F;
     pub const HEARTBEAT: u8 = 0x60;
 }
 
@@ -147,7 +155,9 @@ impl ChannelMessage {
             Self::HandshakeHello { .. }
             | Self::Heartbeat { .. }
             | Self::PairingCommit { .. }
-            | Self::PairingKey { .. } => ServiceChannel::SessionControl,
+            | Self::PairingKey { .. }
+            | Self::PairingConfirm { .. }
+            | Self::Sealed { .. } => ServiceChannel::SessionControl,
         }
     }
 
@@ -263,6 +273,14 @@ impl ChannelMessage {
                 write_blob(&mut out, public_key)?;
                 write_blob(&mut out, nonce)?;
             }
+            Self::PairingConfirm { confirmed } => {
+                out.push(tag::PAIRING_CONFIRM);
+                out.push(u8::from(*confirmed));
+            }
+            Self::Sealed { ciphertext } => {
+                out.push(tag::SEALED);
+                out.extend_from_slice(ciphertext);
+            }
         }
         Ok(out)
     }
@@ -359,6 +377,12 @@ impl ChannelMessage {
                 public_key: reader.blob()?,
                 nonce: reader.blob()?,
             },
+            tag::PAIRING_CONFIRM => Self::PairingConfirm {
+                confirmed: reader.flag()?,
+            },
+            tag::SEALED => Self::Sealed {
+                ciphertext: reader.rest(),
+            },
             _ => return Err(ProtocolError::UnknownTag),
         };
         reader.finish()?;
@@ -454,6 +478,13 @@ impl<'a> ByteReader<'a> {
         String::from_utf8(raw.to_vec()).map_err(|_| ProtocolError::InvalidUtf8)
     }
 
+    /// Consume todos los bytes restantes (carga cifrada de `Sealed`, que ocupa el resto del mensaje).
+    fn rest(&mut self) -> Vec<u8> {
+        let remaining = self.bytes[self.position..].to_vec();
+        self.position = self.bytes.len();
+        remaining
+    }
+
     /// Lee un bloque binario prefijado por longitud u32 sin exceder [`MAX_BLOB_BYTES`].
     fn blob(&mut self) -> Result<Vec<u8>, ProtocolError> {
         let len = self.u32()? as usize;
@@ -540,6 +571,10 @@ mod tests {
             ChannelMessage::PairingKey {
                 public_key: vec![0x30, 0x59, 1, 2],
                 nonce: vec![9; 16],
+            },
+            ChannelMessage::PairingConfirm { confirmed: true },
+            ChannelMessage::Sealed {
+                ciphertext: vec![1, 2, 3, 4, 5],
             },
         ];
         for mensaje in mensajes {
@@ -630,6 +665,20 @@ mod tests {
             vec![0x52, 0, 0, 0, 1, 0xAA, 0, 0, 0, 2, 0xBB, 0xCC]
         );
         assert_eq!(llave.channel(), ServiceChannel::SessionControl);
+        assert_eq!(
+            ChannelMessage::PairingConfirm { confirmed: true }
+                .encode()
+                .unwrap(),
+            vec![0x53, 1]
+        );
+        assert_eq!(
+            ChannelMessage::Sealed {
+                ciphertext: vec![0xAB, 0xCD]
+            }
+            .encode()
+            .unwrap(),
+            vec![0x7F, 0xAB, 0xCD]
+        );
         assert_eq!(
             ChannelMessage::PairingCommit {
                 commitment: vec![1, 2]

@@ -34,6 +34,16 @@ object UpiicsaLinkDefaults {
     const val TCP_PORT = 47800
 
     /**
+     * Puerto TCP de la escucha por Wi-Fi en la red local (solo si el usuario lo permite en el escritorio).
+     */
+    const val LAN_TCP_PORT = 47801
+
+    /**
+     * Tipo de servicio DNS-SD con el que el escritorio se anuncia en la red local.
+     */
+    const val MDNS_SERVICE_TYPE = "_upiicsa._tcp"
+
+    /**
      * Intervalo entre latidos enviados por el ordenador.
      */
     const val HEARTBEAT_INTERVAL_MS = 1_000L
@@ -63,6 +73,12 @@ class FrameSocketChannel(
     private val writeLock = Mutex()
     private var nextSequence = 1L
 
+    @Volatile
+    private var cipher: FrameCipher? = null
+
+    @Volatile
+    private var peerSealing = false
+
     /**
      * Mensajes con trama íntegra pero contenido no decodificable (descartados sin cerrar el enlace).
      */
@@ -77,6 +93,21 @@ class FrameSocketChannel(
         get() = !socket.isClosed
 
     /**
+     * Indica si el canal ya cifra los mensajes salientes.
+     */
+    val isEncrypted: Boolean
+        get() = cipher != null
+
+    /**
+     * Activa el cifrado AES-256-GCM tras el emparejamiento. Desde aquí todo mensaje sale sellado salvo saludo,
+     * emparejamiento y latidos ([ChannelMessageCodec.PLAINTEXT_TAGS]); al recibir el primer mensaje sellado del otro
+     * extremo, cualquier otro mensaje en claro se descarta.
+     */
+    suspend fun enableEncryption(frameCipher: FrameCipher) {
+        writeLock.withLock { cipher = frameCipher }
+    }
+
+    /**
      * Serializa el mensaje como trama del core y lo escribe en el socket de forma exclusiva.
      */
     suspend fun send(message: ChannelMessage) = sendRaw(message.channel, ChannelMessageCodec.encode(message))
@@ -87,7 +118,14 @@ class FrameSocketChannel(
     suspend fun sendRaw(channel: ServiceChannel, payload: ByteArray) {
         withContext(Dispatchers.IO) {
             writeLock.withLock {
-                val frame = rustCore.encodeFrame(medium, channel, nextSequence, payload)
+                val active = cipher
+                val firstTag = payload.firstOrNull()?.toInt()?.and(0xFF)
+                val wire = if (active != null && firstTag !in ChannelMessageCodec.PLAINTEXT_TAGS) {
+                    ChannelMessageCodec.encode(ChannelMessage.Sealed(active.seal(payload, byteArrayOf(channel.wireId.toByte()))))
+                } else {
+                    payload
+                }
+                val frame = rustCore.encodeFrame(medium, channel, nextSequence, wire)
                 nextSequence = (nextSequence + 1) and 0xFFFFFFFFL
                 output.write(frame)
                 output.flush()
@@ -124,10 +162,12 @@ class FrameSocketChannel(
                 reassembler.feed(chunk, read)
                 for (frame in reassembler.drainValidFrames()) {
                     val message = try {
-                        ChannelMessageCodec.decode(frame.payload)
+                        unseal(frame.channel, frame.payload, ChannelMessageCodec.decode(frame.payload))
                     } catch (error: ChannelProtocolException) {
-                        malformedMessages++
                         null
+                    }
+                    if (message == null) {
+                        malformedMessages++
                     }
                     if (message != null) {
                         emit(message)
@@ -137,6 +177,21 @@ class FrameSocketChannel(
             watcher.cancel()
         }
     }.flowOn(Dispatchers.IO)
+
+    /**
+     * Descifra un mensaje sellado o valida uno en claro: tras el primer mensaje sellado del otro extremo solo se aceptan
+     * en claro el saludo, el emparejamiento y los latidos. Retorna `null` si debe descartarse.
+     */
+    private fun unseal(channel: ServiceChannel, payload: ByteArray, message: ChannelMessage): ChannelMessage? {
+        if (message !is ChannelMessage.Sealed) {
+            val tag = payload.first().toInt() and 0xFF
+            return message.takeIf { !peerSealing || tag in ChannelMessageCodec.PLAINTEXT_TAGS }
+        }
+        val active = cipher ?: return null
+        val plain = active.open(message.ciphertext, byteArrayOf(channel.wireId.toByte())) ?: return null
+        peerSealing = true
+        return ChannelMessageCodec.decodeOrNull(plain)?.takeIf { it !is ChannelMessage.Sealed }
+    }
 
     /**
      * Cierra el socket; las lecturas pendientes terminan y el flujo [incoming] se completa.

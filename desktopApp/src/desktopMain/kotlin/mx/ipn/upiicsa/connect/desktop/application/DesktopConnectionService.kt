@@ -75,8 +75,17 @@ class DesktopConnectionService(
             nativeBacked = rustCore.isNativeBacked,
             linkModeLabel = linkMode.label,
             linkMode = linkMode,
-            realLinkPreferred = preferencesPort?.isRealLinkPreferred() ?: linkMode.realActive
+            realLinkPreferred = preferencesPort?.isRealLinkPreferred() ?: linkMode.realActive,
+            wifiAllowed = preferencesPort?.isWifiLinkAllowed() ?: linkMode.wifiActive
         )
+
+    /**
+     * Guarda el permiso de conexiones por Wi-Fi.
+     */
+    override fun setWifiLinkAllowed(enabled: Boolean): CoreRuntimeInfo {
+        preferencesPort?.setWifiLinkAllowed(enabled)
+        return coreRuntimeInfo()
+    }
 
     /**
      * Persiste la preferencia de enlace para el próximo arranque y retorna la información actualizada.
@@ -123,7 +132,10 @@ class DesktopConnectionService(
         }
         val pin = rustCore.derivePairingPin(localDeviceId, device.deviceId, clock() / PIN_ROTATION_MS)
         val state = mutate {
-            establishConnection(device, chosenTransport, direction, pin)
+            establishConnection(
+                device, chosenTransport, direction, pin,
+                requiresPinConfirmation = linkMode.realActive && chosenTransport == TransportType.WIFI_LAN
+            )
             log(
                 clock(),
                 ActivityCategory.CONNECTION,
@@ -159,6 +171,17 @@ class DesktopConnectionService(
             }
         }
         return mutate { upsertNotifications(items) }
+    }
+
+    /**
+     * Registra la confirmación del PIN en el ordenador y la envía al teléfono por el canal cifrado.
+     */
+    override suspend fun confirmPairing(): DesktopSessionState {
+        sendMessage(ChannelMessage.PairingConfirm(true))
+        return mutate {
+            confirmPairingBy(here = true)
+            log(clock(), ActivityCategory.CONNECTION, "PIN confirmado en el ordenador")
+        }
     }
 
     /**
@@ -345,6 +368,9 @@ class DesktopConnectionService(
             return current
         }
         val toggles = current.featureToggles
+        if (!current.userDataAllowed && event.carriesUserData()) {
+            return current
+        }
         return when (event) {
             is PhoneEvent.IncomingNotification -> {
                 if (!toggles.syncNotifications) {
@@ -409,11 +435,22 @@ class DesktopConnectionService(
             }
             is PhoneEvent.LinkClosed -> {
                 mutate { log(clock(), ActivityCategory.CONNECTION, "Enlace cerrado: ${event.reason}") }
-                disconnect()
+                val fallback = current.activeDevice?.takeIf { current.activeTransport == TransportType.USB_CABLE }?.let(transportPort::fallbackFor)
+                val closed = disconnect()
+                if (fallback == null) {
+                    closed
+                } else {
+                    mutate { log(clock(), ActivityCategory.CONNECTION, "Esperando que el teléfono se reconecte por Wi-Fi") }
+                    connectToDevice(fallback, TransportType.WIFI_LAN, current.direction)
+                }
             }
             is PhoneEvent.PairingVerified -> mutate {
                 confirmPairing(event.pin)
                 log(clock(), ActivityCategory.CONNECTION, "Emparejamiento ECDH verificado (PIN ${DisplayFormatters.pairingPin(event.pin)})")
+            }
+            is PhoneEvent.PhoneConfirmedPairing -> mutate {
+                confirmPairingBy(here = false)
+                log(clock(), ActivityCategory.CONNECTION, "PIN confirmado en el teléfono")
             }
             is PhoneEvent.PhoneMusicModeChanged ->
                 if (toggles.musicMode.enabled == event.enabled) {
@@ -459,7 +496,7 @@ class DesktopConnectionService(
         while (true) {
             delay(clipboardPollIntervalMs)
             val state = aggregate.snapshot()
-            if (state.status != ConnectionStatus.CONNECTED || !state.featureToggles.syncClipboard) {
+            if (state.status != ConnectionStatus.CONNECTED || !state.featureToggles.syncClipboard || !state.userDataAllowed) {
                 lastSeen = null
                 continue
             }

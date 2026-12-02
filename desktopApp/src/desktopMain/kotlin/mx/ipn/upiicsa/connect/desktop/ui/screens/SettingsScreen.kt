@@ -12,6 +12,7 @@ import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Usb
+import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -96,6 +97,18 @@ fun SettingsScreen(controller: DesktopPanelController, local: DesktopPanelLocalS
                 checked = core.realLinkPreferred,
                 onCheckedChange = controller::setRealLinkPreferred,
                 enabled = !core.linkMode.lockedByEnvironment
+            )
+            ServiceToggleRow(
+                icon = Icons.Rounded.Wifi,
+                title = "Permitir conexión por Wi-Fi (red local)",
+                subtitle = when {
+                    core.wifiAllowed != core.linkMode.wifiActive -> "Reinicie la app para aplicar el cambio"
+                    core.linkMode.wifiActive -> "Escuchando en el puerto 47801; el teléfono la encuentra solo. Exige confirmar el PIN"
+                    else -> "Apagado: solo cable USB"
+                },
+                checked = core.wifiAllowed,
+                onCheckedChange = controller::setWifiLinkAllowed,
+                enabled = core.realLinkPreferred
             )
             Text(
                 text = "Con el enlace real se usan el portapapeles y las notificaciones del sistema. Conecte el teléfono por USB con " +

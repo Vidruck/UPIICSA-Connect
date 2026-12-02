@@ -39,6 +39,11 @@ interface DeviceTransportOutboundPort {
      * Envía una trama etiquetada por el canal lógico indicado hacia Android.
      */
     suspend fun sendChannelPayload(channel: ServiceChannel, payload: ByteArray): Boolean
+
+    /**
+     * Dispositivo alternativo al que reconectar si cae el enlace con `device` (por ejemplo, Wi-Fi tras perder el USB).
+     */
+    fun fallbackFor(device: RemoteDeviceDescriptor): RemoteDeviceDescriptor? = null
 }
 
 /**
@@ -76,6 +81,16 @@ interface DesktopPreferencesOutboundPort {
      * Guarda la elección del modo de enlace; retorna `false` si no se pudo persistir.
      */
     fun setRealLinkPreferred(enabled: Boolean): Boolean
+
+    /**
+     * Indica si el usuario permitió conexiones por Wi-Fi en la red local (apagado por omisión).
+     */
+    fun isWifiLinkAllowed(): Boolean = false
+
+    /**
+     * Guarda el permiso de conexiones por Wi-Fi; retorna `false` si no se pudo persistir.
+     */
+    fun setWifiLinkAllowed(enabled: Boolean): Boolean = false
 }
 
 /**

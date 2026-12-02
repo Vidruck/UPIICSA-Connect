@@ -6,6 +6,7 @@ import kotlinx.coroutines.test.runTest
 import mx.ipn.upiicsa.connect.desktop.adapters.simulation.DummyPhoneEventStreamAdapter
 import mx.ipn.upiicsa.connect.desktop.domain.DesktopSessionAggregate
 import mx.ipn.upiicsa.connect.desktop.domain.PhoneEvent
+import mx.ipn.upiicsa.connect.desktop.ports.inbound.LinkModeInfo
 import mx.ipn.upiicsa.connect.desktop.ports.outbound.DeviceTransportOutboundPort
 import mx.ipn.upiicsa.connect.desktop.ports.outbound.OsAudioSinkOutboundPort
 import mx.ipn.upiicsa.connect.desktop.ports.outbound.OsClipboardOutboundPort
@@ -185,6 +186,35 @@ class DesktopConnectionServiceTest {
         assertEquals(ServiceChannel.NOTIFICATION_RESOLUTION, channel)
         assertEquals(ChannelMessage.NotificationReply("n-1", "Voy | en camino"), ChannelMessageCodec.decode(payload))
         assertEquals(0, service.sessionState.value.pendingNotificationCount)
+    }
+
+    /**
+     * Verifica que con el enlace real por Wi-Fi no se acepten datos del teléfono hasta confirmar el PIN en ambos equipos.
+     */
+    @Test
+    fun wifiRealExigeConfirmarElPin() = runTest {
+        val real = DesktopConnectionService(
+            aggregate = DesktopSessionAggregate(),
+            rustCore = DummyRustCoreBridge(),
+            transportPort = transport,
+            notificationPort = os,
+            clipboardPort = os,
+            virtualDisplayPort = os,
+            virtualCameraMicPort = os,
+            audioSinkPort = os,
+            phoneEventPort = DummyPhoneEventStreamAdapter(),
+            localDeviceId = "pc-linux-upiicsa",
+            linkMode = LinkModeInfo(label = "Real", realActive = true, wifiActive = true),
+            clock = { 1_260_000L }
+        )
+        real.connectToDevice(TELEFONO_WIFI, TransportType.WIFI_LAN, ConnectionDirection.MOBILE_TO_DESKTOP)
+        real.processPhoneEvent(PhoneEvent.ClipboardFromPhone("antes de confirmar"))
+        assertEquals("", os.clipboard)
+        real.confirmPairing()
+        assertEquals(ChannelMessage.PairingConfirm(true), ChannelMessageCodec.decode(transport.sent.last().second))
+        real.processPhoneEvent(PhoneEvent.PhoneConfirmedPairing)
+        real.processPhoneEvent(PhoneEvent.ClipboardFromPhone("ya confirmado"))
+        assertEquals("ya confirmado", os.clipboard)
     }
 
     /**

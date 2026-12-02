@@ -93,6 +93,13 @@ class DesktopPanelController(
     }
 
     /**
+     * Guarda si se aceptan conexiones por Wi-Fi (se aplica al reiniciar).
+     */
+    fun setWifiLinkAllowed(enabled: Boolean) {
+        mutableCoreInfo.value = useCases.setWifiLinkAllowed(enabled)
+    }
+
+    /**
      * Inicia la escucha de eventos del teléfono, la vigilancia del portapapeles y la primera búsqueda de dispositivos.
      */
     fun start() {
@@ -151,6 +158,13 @@ class DesktopPanelController(
      */
     fun disconnect() {
         scope.launch { useCases.disconnect() }
+    }
+
+    /**
+     * Confirma que el PIN coincide con el del teléfono.
+     */
+    fun confirmPairing() {
+        scope.launch { useCases.confirmPairing() }
     }
 
     /**

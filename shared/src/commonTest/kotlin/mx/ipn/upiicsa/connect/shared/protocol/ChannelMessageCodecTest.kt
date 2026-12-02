@@ -31,7 +31,9 @@ class ChannelMessageCodecTest {
             ChannelMessage.AudioPcmChunk(AudioStreamKind.MUSIC_MODE, 9, 48_000, 2, byteArrayOf(0, 1, 2, 3, 4, 5, 6, 7)),
             ChannelMessage.VideoFrame(3, 1280, 720, byteArrayOf(-1, -40, -1, -39)),
             ChannelMessage.PairingCommit(ByteArray(32) { 7 }),
-            ChannelMessage.PairingKey(byteArrayOf(0x30, 0x59, 1, 2), ByteArray(16) { 9 })
+            ChannelMessage.PairingKey(byteArrayOf(0x30, 0x59, 1, 2), ByteArray(16) { 9 }),
+            ChannelMessage.PairingConfirm(true),
+            ChannelMessage.Sealed(byteArrayOf(1, 2, 3, 4, 5))
         )
         for (mensaje in mensajes) {
             assertEquals(mensaje, ChannelMessageCodec.decode(ChannelMessageCodec.encode(mensaje)))
@@ -90,6 +92,8 @@ class ChannelMessageCodecTest {
             ChannelMessageCodec.encode(ChannelMessage.PairingKey(byteArrayOf(0xAA.toByte()), byteArrayOf(0xBB.toByte(), 0xCC.toByte())))
         )
         assertContentEquals(byteArrayOf(0x51, 0, 0, 0, 2, 1, 2), ChannelMessageCodec.encode(ChannelMessage.PairingCommit(byteArrayOf(1, 2))))
+        assertContentEquals(byteArrayOf(0x53, 1), ChannelMessageCodec.encode(ChannelMessage.PairingConfirm(true)))
+        assertContentEquals(byteArrayOf(0x7F, 0xAB.toByte(), 0xCD.toByte()), ChannelMessageCodec.encode(ChannelMessage.Sealed(byteArrayOf(0xAB.toByte(), 0xCD.toByte()))))
         assertEquals(2, ChannelMessageCodec.PROTOCOL_VERSION)
     }
 

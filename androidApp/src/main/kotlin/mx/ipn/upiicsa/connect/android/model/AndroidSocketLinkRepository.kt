@@ -33,6 +33,11 @@ sealed class DesktopLinkEvent {
     data class Paired(val pairingPin: Int) : DesktopLinkEvent()
 
     /**
+     * El usuario confirmó en el ordenador que el PIN coincide.
+     */
+    data object DesktopConfirmed : DesktopLinkEvent()
+
+    /**
      * Texto copiado en el ordenador.
      */
     data class ClipboardFromDesktop(val text: String) : DesktopLinkEvent()
@@ -94,10 +99,16 @@ class AndroidSocketLinkRepository(
     /**
      * Abre la conexión TCP y envía el saludo del teléfono; retorna el error legible si no fue posible.
      */
-    suspend fun connect(direction: ConnectionDirection, deviceName: String = Build.MODEL ?: "Android"): String? {
+    suspend fun connect(
+        direction: ConnectionDirection,
+        deviceName: String = Build.MODEL ?: "Android",
+        targetHost: String = host,
+        targetPort: Int = port,
+        medium: TransportType = TransportType.USB_CABLE
+    ): String? {
         disconnect()
         return try {
-            val link = FrameSocketChannel.connect(host, port, rustCore, TransportType.USB_CABLE)
+            val link = FrameSocketChannel.connect(targetHost, targetPort, rustCore, medium)
             channel = link
             link.send(ChannelMessage.HandshakeHello(direction, deviceName, pairingPin = 0))
             val session = PhonePairing()
@@ -106,7 +117,7 @@ class AndroidSocketLinkRepository(
             null
         } catch (error: IOException) {
             disconnect()
-            "No se pudo abrir $host:$port (${error.message ?: error::class.simpleName})"
+            "No se pudo abrir $targetHost:$targetPort (${error.message ?: error::class.simpleName})"
         }
     }
 
@@ -151,9 +162,12 @@ class AndroidSocketLinkRepository(
                         link.close()
                     } else {
                         sendQuietly(result.first)
-                        emit(DesktopLinkEvent.Paired(result.second))
+                        link.enableEncryption(result.second.keys.phoneCipher())
+                        emit(DesktopLinkEvent.Paired(result.second.pin))
                     }
                 }
+                is ChannelMessage.PairingConfirm ->
+                    if (message.confirmed && link.isEncrypted) emit(DesktopLinkEvent.DesktopConfirmed)
                 is ChannelMessage.MusicModeCommand -> emit(DesktopLinkEvent.MusicModeRequested(message.enabled))
                 is ChannelMessage.CameraMicCommand ->
                     emit(DesktopLinkEvent.CameraMicRequested(message.cameraEnabled, message.microphoneEnabled, message.useBackCamera))
@@ -185,6 +199,13 @@ class AndroidSocketLinkRepository(
      */
     suspend fun publishClipboard(text: String) {
         sendQuietly(ChannelMessage.ClipboardText(ContentOrigin.MOBILE, text))
+    }
+
+    /**
+     * Comunica al ordenador que el usuario comprobó que el PIN coincide (viaja cifrado).
+     */
+    suspend fun confirmPairing() {
+        sendQuietly(ChannelMessage.PairingConfirm(true))
     }
 
     /**

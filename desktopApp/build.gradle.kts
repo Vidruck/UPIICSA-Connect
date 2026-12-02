@@ -36,6 +36,7 @@ kotlin {
                 implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.8.1")
                 implementation("org.jetbrains.kotlinx:kotlinx-coroutines-swing:1.8.1")
                 implementation("net.java.dev.jna:jna:5.15.0")
+                implementation("org.jmdns:jmdns:3.5.9")
             }
         }
         val desktopTest by getting {

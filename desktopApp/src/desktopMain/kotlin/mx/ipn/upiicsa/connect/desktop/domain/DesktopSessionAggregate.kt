@@ -22,6 +22,9 @@ data class DesktopSessionState(
     val activeTransport: TransportType? = null,
     val pairingPin: Int? = null,
     val pairingVerified: Boolean = false,
+    val pairingConfirmedHere: Boolean = false,
+    val pairingConfirmedByPhone: Boolean = false,
+    val requiresPinConfirmation: Boolean = false,
     val featureToggles: LinkFeatureToggles = LinkFeatureToggles(),
     val notifications: List<PhoneNotificationItem> = emptyList(),
     val sharedClipboardText: String = "",
@@ -34,6 +37,16 @@ data class DesktopSessionState(
 ) {
     /**
      * Cantidad de notificaciones del teléfono pendientes de resolver.
+     */
+    /**
+     * Con el enlace real por Wi-Fi no circulan datos del usuario hasta que ambos equipos confirman el PIN; por USB el
+     * túnel `adb` ya está autorizado por el usuario y en el simulador no hay emparejamiento, así que no se exige.
+     */
+    val userDataAllowed: Boolean
+        get() = !requiresPinConfirmation || (pairingConfirmedHere && pairingConfirmedByPhone)
+
+    /**
+     * Cantidad de notificaciones pendientes.
      */
     val pendingNotificationCount: Int
         get() = notifications.count { !it.isResolved }
@@ -87,7 +100,8 @@ class DesktopSessionAggregate(
         device: RemoteDeviceDescriptor,
         requestedTransport: TransportType?,
         direction: ConnectionDirection,
-        pairingPin: Int? = null
+        pairingPin: Int? = null,
+        requiresPinConfirmation: Boolean = false
     ): DesktopSessionState {
         val selectedTransport = selectEffectiveTransport(device.availableTransports, requestedTransport)
         currentState = currentState.copy(
@@ -97,6 +111,9 @@ class DesktopSessionAggregate(
             activeTransport = selectedTransport,
             pairingPin = pairingPin,
             pairingVerified = false,
+            pairingConfirmedHere = false,
+            pairingConfirmedByPhone = false,
+            requiresPinConfirmation = requiresPinConfirmation,
             linkTelemetry = LinkTelemetry(),
             mediaTelemetry = MediaTelemetry(),
             statusMessage = "Conectado con ${device.deviceName} vía ${selectedTransport.displayLabel}"
@@ -109,6 +126,14 @@ class DesktopSessionAggregate(
      */
     fun confirmPairing(pin: Int): DesktopSessionState {
         currentState = currentState.copy(pairingPin = pin, pairingVerified = true)
+        return currentState
+    }
+
+    /**
+     * Registra la confirmación del PIN en este equipo (`here`) o en el teléfono.
+     */
+    fun confirmPairingBy(here: Boolean): DesktopSessionState {
+        currentState = if (here) currentState.copy(pairingConfirmedHere = true) else currentState.copy(pairingConfirmedByPhone = true)
         return currentState
     }
 
@@ -130,6 +155,8 @@ class DesktopSessionAggregate(
             activeTransport = null,
             pairingPin = null,
             pairingVerified = false,
+            pairingConfirmedHere = false,
+            pairingConfirmedByPhone = false,
             featureToggles = currentState.featureToggles.copy(
                 secondaryDisplay = currentState.featureToggles.secondaryDisplay.copy(enabled = false),
                 remoteCameraMic = currentState.featureToggles.remoteCameraMic.copy(

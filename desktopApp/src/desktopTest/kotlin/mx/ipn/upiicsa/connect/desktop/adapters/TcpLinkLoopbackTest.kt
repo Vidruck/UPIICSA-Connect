@@ -276,9 +276,10 @@ class TcpLinkLoopbackTest {
                     when (message) {
                         is ChannelMessage.Heartbeat -> phone.send(message)
                         is ChannelMessage.PairingKey -> {
-                            val (ownKey, pin) = assertNotNull(pairing.onDesktopKey(message))
+                            val (ownKey, outcome) = assertNotNull(pairing.onDesktopKey(message))
                             phone.send(ownKey)
-                            phonePin.complete(pin)
+                            phone.enableEncryption(outcome.keys.phoneCipher())
+                            phonePin.complete(outcome.pin)
                         }
                         else -> Unit
                     }
@@ -289,6 +290,12 @@ class TcpLinkLoopbackTest {
             phone.send(pairing.commit())
             val verified = service.sessionState.first { it.pairingVerified }
             assertEquals(phonePin.await(), verified.pairingPin)
+            phone.send(ChannelMessage.PairingConfirm(true))
+            service.confirmPairing()
+            val confirmed = service.sessionState.first { it.pairingConfirmedByPhone }
+            assertTrue(confirmed.pairingConfirmedHere && confirmed.userDataAllowed)
+            phone.send(ChannelMessage.ClipboardText(ContentOrigin.MOBILE, "cifrado de extremo a extremo"))
+            service.sessionState.first { it.sharedClipboardText == "cifrado de extremo a extremo" }
             phone.close()
         }
     }

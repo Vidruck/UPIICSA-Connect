@@ -250,6 +250,15 @@ private fun TarjetaHeroeSesion(controller: DesktopPanelController, session: Desk
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                        if (session.pairingVerified && !session.pairingConfirmedHere) {
+                            Button(onClick = controller::confirmPairing) { Text("El PIN coincide") }
+                        } else if (session.pairingConfirmedHere) {
+                            Text(
+                                text = if (session.pairingConfirmedByPhone) "Confirmado en ambos equipos" else "Esperando confirmación en el teléfono",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
                     }
                 }
             }

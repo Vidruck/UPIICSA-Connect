@@ -33,6 +33,11 @@ interface ConnectDeviceUseCase {
      * Finaliza la conexión activa con el dispositivo remoto.
      */
     suspend fun disconnect(): DesktopSessionState
+
+    /**
+     * Registra que el usuario comprobó que el PIN coincide en ambos equipos y lo notifica al teléfono.
+     */
+    suspend fun confirmPairing(): DesktopSessionState
 }
 
 /**
@@ -126,7 +131,8 @@ data class CoreRuntimeInfo(
     val nativeBacked: Boolean,
     val linkModeLabel: String,
     val linkMode: LinkModeInfo = LinkModeInfo(),
-    val realLinkPreferred: Boolean = false
+    val realLinkPreferred: Boolean = false,
+    val wifiAllowed: Boolean = false
 )
 
 /**
@@ -135,7 +141,8 @@ data class CoreRuntimeInfo(
 data class LinkModeInfo(
     val label: String = "Simulado (teléfono virtual)",
     val realActive: Boolean = false,
-    val lockedByEnvironment: Boolean = false
+    val lockedByEnvironment: Boolean = false,
+    val wifiActive: Boolean = false
 )
 
 /**
@@ -157,6 +164,11 @@ interface SessionObservationUseCase {
      * Guarda si el escritorio debe iniciar con el enlace real; se aplica al reiniciar la app.
      */
     fun setRealLinkPreferred(enabled: Boolean): CoreRuntimeInfo
+
+    /**
+     * Guarda si se aceptan conexiones por Wi-Fi en la red local; se aplica al reiniciar la app.
+     */
+    fun setWifiLinkAllowed(enabled: Boolean): CoreRuntimeInfo
 
     /**
      * Aplica un evento recibido del teléfono a la sesión y a los adaptadores del sistema operativo.

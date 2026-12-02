@@ -122,6 +122,7 @@ fun EnlaceTab(
     onDisconnect: () -> Unit,
     onRescan: () -> Unit,
     onRealLinkToggle: (Boolean) -> Unit,
+    onConfirmPairing: () -> Unit,
     onRetryPermission: (PermissionPurpose) -> Unit
 ) {
     val tokens = UpiicsaThemeTokens.extendedColors
@@ -161,6 +162,15 @@ fun EnlaceTab(
                                 style = MaterialTheme.typography.labelLarge
                             )
                             PairingPinDisplay(pin = uiState.pairingPin)
+                            if (uiState.pairingVerified && !uiState.pairingConfirmedHere) {
+                                Button(onClick = onConfirmPairing) { Text("El PIN coincide") }
+                            } else if (uiState.pairingConfirmedHere) {
+                                Text(
+                                    text = if (uiState.pairingConfirmedByDesktop) "Confirmado en ambos equipos" else "Esperando confirmación en el ordenador",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
                         }
                     }
                     OutlinedButton(onClick = onDisconnect) {

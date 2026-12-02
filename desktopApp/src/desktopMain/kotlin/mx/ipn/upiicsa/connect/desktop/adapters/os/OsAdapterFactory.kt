@@ -18,6 +18,7 @@ import mx.ipn.upiicsa.connect.desktop.adapters.transport.DesktopLinkMode
 import mx.ipn.upiicsa.connect.desktop.adapters.transport.MultiChannelTransportAdapter
 import mx.ipn.upiicsa.connect.desktop.adapters.transport.tcp.AdbDeviceBridge
 import mx.ipn.upiicsa.connect.desktop.adapters.transport.tcp.SocketPhoneEventStreamAdapter
+import mx.ipn.upiicsa.connect.desktop.adapters.transport.lan.LanServiceAdvertiser
 import mx.ipn.upiicsa.connect.desktop.adapters.transport.tcp.TcpLinkSession
 import mx.ipn.upiicsa.connect.desktop.adapters.transport.tcp.TcpLinkTransportAdapter
 import mx.ipn.upiicsa.connect.desktop.application.DesktopConnectionService
@@ -31,6 +32,7 @@ import mx.ipn.upiicsa.connect.desktop.ports.outbound.OsVirtualCameraMicOutboundP
 import mx.ipn.upiicsa.connect.desktop.ports.outbound.OsVirtualDisplayOutboundPort
 import mx.ipn.upiicsa.connect.desktop.ports.outbound.DeviceTransportOutboundPort
 import mx.ipn.upiicsa.connect.desktop.ports.outbound.PhoneEventStreamOutboundPort
+import mx.ipn.upiicsa.connect.shared.link.UpiicsaLinkDefaults
 import mx.ipn.upiicsa.connect.shared.model.DesktopOsPlatform
 import mx.ipn.upiicsa.connect.shared.protocol.RustCoreBridgeContract
 
@@ -104,7 +106,8 @@ object OsAdapterFactory {
     ): DesktopConnectionService {
         val linkMode = DesktopLinkMode.resolve(linkModeOverride, preferences.isRealLinkPreferred())
         val bundle = createPortBundle(platform, linkMode)
-        val (transportPort, phoneEventPort) = createLinkPorts(linkMode, rustCore)
+        val wifiAllowed = linkMode == DesktopLinkMode.REAL_TCP && preferences.isWifiLinkAllowed()
+        val (transportPort, phoneEventPort) = createLinkPorts(linkMode, rustCore, wifiAllowed)
         return DesktopConnectionService(
             aggregate = DesktopSessionAggregate(),
             rustCore = rustCore,
@@ -118,7 +121,8 @@ object OsAdapterFactory {
             linkMode = LinkModeInfo(
                 label = linkMode.displayLabel,
                 realActive = linkMode == DesktopLinkMode.REAL_TCP,
-                lockedByEnvironment = linkModeOverride != null
+                lockedByEnvironment = linkModeOverride != null,
+                wifiActive = wifiAllowed
             ),
             preferencesPort = preferences
         )
@@ -129,12 +133,16 @@ object OsAdapterFactory {
      */
     fun createLinkPorts(
         linkMode: DesktopLinkMode,
-        rustCore: RustCoreBridgeContract
+        rustCore: RustCoreBridgeContract,
+        wifiAllowed: Boolean = false
     ): Pair<DeviceTransportOutboundPort, PhoneEventStreamOutboundPort> = when (linkMode) {
         // [DECISIÓN TÉCNICA]: El simulador sigue siendo el modo por omisión hasta validar el enlace real con dispositivos físicos.
         DesktopLinkMode.SIMULATED -> MultiChannelTransportAdapter(rustCore) to DummyPhoneEventStreamAdapter()
         DesktopLinkMode.REAL_TCP -> {
-            val session = TcpLinkSession(rustCore)
+            val session = TcpLinkSession(rustCore, lanPort = UpiicsaLinkDefaults.LAN_TCP_PORT.takeIf { wifiAllowed })
+            if (wifiAllowed) {
+                session.listenLan()?.let { port -> LanServiceAdvertiser.start(port)?.let { advertiser -> Runtime.getRuntime().addShutdownHook(Thread(advertiser::close)) } }
+            }
             TcpLinkTransportAdapter(session, AdbDeviceBridge(SystemProcessRunner())) to SocketPhoneEventStreamAdapter(session)
         }
     }

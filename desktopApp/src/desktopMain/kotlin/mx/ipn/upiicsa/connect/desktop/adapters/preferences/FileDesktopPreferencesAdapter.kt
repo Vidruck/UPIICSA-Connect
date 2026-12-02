@@ -21,9 +21,24 @@ class FileDesktopPreferencesAdapter(private val file: Path = defaultFile()) : De
     /**
      * Guarda la preferencia de enlace; retorna `false` si no se pudo escribir el archivo.
      */
-    override fun setRealLinkPreferred(enabled: Boolean): Boolean = try {
+    override fun setRealLinkPreferred(enabled: Boolean): Boolean = store(KEY_LINK_MODE, if (enabled) VALUE_REAL else VALUE_SIMULATED)
+
+    /**
+     * Indica si se permiten conexiones por Wi-Fi.
+     */
+    override fun isWifiLinkAllowed(): Boolean = load().getProperty(KEY_WIFI) == VALUE_YES
+
+    /**
+     * Guarda el permiso de conexiones por Wi-Fi.
+     */
+    override fun setWifiLinkAllowed(enabled: Boolean): Boolean = store(KEY_WIFI, if (enabled) VALUE_YES else VALUE_NO)
+
+    /**
+     * Escribe una clave conservando las demás; retorna `false` si falla la escritura.
+     */
+    private fun store(key: String, value: String): Boolean = try {
         val properties = load()
-        properties.setProperty(KEY_LINK_MODE, if (enabled) VALUE_REAL else VALUE_SIMULATED)
+        properties.setProperty(key, value)
         file.parent?.let { Files.createDirectories(it) }
         Files.newOutputStream(file).use { properties.store(it, "Preferencias de UPIICSA-Connect (escritorio)") }
         true
@@ -48,6 +63,9 @@ class FileDesktopPreferencesAdapter(private val file: Path = defaultFile()) : De
 
     companion object {
         private const val KEY_LINK_MODE = "enlace"
+        private const val KEY_WIFI = "wifi"
+        private const val VALUE_YES = "si"
+        private const val VALUE_NO = "no"
         private const val VALUE_REAL = "real"
         private const val VALUE_SIMULATED = "simulado"
         private const val FILE_NAME = "ajustes.properties"

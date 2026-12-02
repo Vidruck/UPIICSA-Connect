@@ -10,12 +10,15 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import mx.ipn.upiicsa.connect.android.model.AndroidDeviceRepository
+import mx.ipn.upiicsa.connect.android.model.AndroidLanDiscoveryRepository
 import mx.ipn.upiicsa.connect.android.model.AndroidMediaStreamRepository
 import mx.ipn.upiicsa.connect.android.model.AndroidNotificationBridgeRepository
 import mx.ipn.upiicsa.connect.android.model.AndroidPairingRepository
@@ -24,6 +27,7 @@ import mx.ipn.upiicsa.connect.android.model.AndroidSystemClipboardRepository
 import mx.ipn.upiicsa.connect.android.model.AndroidSystemNotificationRepository
 import mx.ipn.upiicsa.connect.android.model.NotificationBridgeSource
 import mx.ipn.upiicsa.connect.android.model.DesktopLinkEvent
+import mx.ipn.upiicsa.connect.android.model.LanDesktop
 import mx.ipn.upiicsa.connect.android.model.media.AndroidAudioCapture
 import mx.ipn.upiicsa.connect.android.model.media.AndroidCameraCapture
 import mx.ipn.upiicsa.connect.android.model.media.RealMediaStreamer
@@ -78,6 +82,9 @@ data class AndroidConnectionUiState(
     val activeTransport: TransportType? = null,
     val pairingPin: Int? = null,
     val pairingVerified: Boolean = false,
+    val pairingConfirmedHere: Boolean = false,
+    val pairingConfirmedByDesktop: Boolean = false,
+    val requiresPinConfirmation: Boolean = false,
     val featureToggles: LinkFeatureToggles = LinkFeatureToggles(),
     val notifications: List<PhoneNotificationItem> = emptyList(),
     val clipboardText: String = "",
@@ -102,6 +109,13 @@ data class AndroidConnectionUiState(
         get() = notifications.count { !it.isResolved }
 
     /**
+     * Por Wi-Fi no se envían datos del usuario hasta que ambos equipos confirman el PIN (por USB, `adb` ya está
+     * autorizado por el usuario).
+     */
+    val userDataAllowed: Boolean
+        get() = !requiresPinConfirmation || (pairingConfirmedHere && pairingConfirmedByDesktop)
+
+    /**
      * Estado de un permiso para la vista (sin consultar aún: no solicitado).
      */
     fun statusOf(permission: AppPermission): PermissionStatus = permissionStatus[permission] ?: PermissionStatus.NOT_REQUESTED
@@ -121,6 +135,7 @@ class AndroidConnectionViewModel(
     private val permissionChecker: PermissionChecker = PermissionChecker { true },
     private val linkForeground: LinkForegroundController? = null,
     private val realMedia: RealMediaStreamer? = null,
+    private val lanDiscovery: AndroidLanDiscoveryRepository? = null,
     private val clock: () -> Long = System::currentTimeMillis
 ) : ViewModel() {
 
@@ -135,6 +150,8 @@ class AndroidConnectionViewModel(
     private var pendingPermissionAction: (() -> Unit)? = null
     private var realMusicJob: Job? = null
     private var realCameraJob: Job? = null
+    private var lanDiscoveryJob: Job? = null
+    private val lanDesktops = mutableMapOf<String, LanDesktop>()
 
     init {
         refreshPermissions()
@@ -240,7 +257,7 @@ class AndroidConnectionViewModel(
         viewModelScope.launch {
             _uiState.update { it.copy(isScanning = true, status = ConnectionStatus.SEARCHING) }
             val desktops = if (_uiState.value.useRealLink) {
-                listOf(socketLinkRepository.usbDesktop)
+                listOf(socketLinkRepository.usbDesktop) + lanDesktops.values.map { it.toDescriptor() }
             } else {
                 deviceRepository.scanAvailableDesktops()
             }
@@ -254,6 +271,43 @@ class AndroidConnectionViewModel(
                     statusMessage = if (state.connectedDesktop != null) state.statusMessage else "${desktops.size} ordenador(es) disponible(s)"
                 )
             }
+        }
+        refreshLanDiscovery()
+    }
+
+    /**
+     * Busca ordenadores en la red Wi-Fi mientras el enlace real esté activo y los agrega a la lista.
+     */
+    private fun refreshLanDiscovery() {
+        val discovery = lanDiscovery
+        if (!_uiState.value.useRealLink || discovery == null) {
+            lanDiscoveryJob?.cancel()
+            lanDiscoveryJob = null
+            lanDesktops.clear()
+            return
+        }
+        if (lanDiscoveryJob?.isActive == true) {
+            return
+        }
+        lanDiscoveryJob = viewModelScope.launch {
+            discovery.desktops().collect { found ->
+                lanDesktops.clear()
+                found.forEach { lanDesktops[it.toDescriptor().deviceId] = it }
+                _uiState.update { state ->
+                    state.copy(availableDesktops = listOf(socketLinkRepository.usbDesktop) + found.map { it.toDescriptor() })
+                }
+            }
+        }
+    }
+
+    /**
+     * Registra que el usuario comprobó que el PIN coincide y lo comunica al ordenador.
+     */
+    fun confirmPairing() {
+        viewModelScope.launch { socketLinkRepository.confirmPairing() }
+        _uiState.update { state ->
+            state.copy(pairingConfirmedHere = true, statusMessage = if (state.pairingConfirmedByDesktop) "PIN confirmado en ambos equipos" else "Esperando confirmación en el ordenador")
+                .withLog(ActivityCategory.CONNECTION, "PIN confirmado en el teléfono")
         }
     }
 
@@ -375,6 +429,8 @@ class AndroidConnectionViewModel(
                     activeTransport = null,
                     pairingPin = null,
                     pairingVerified = false,
+                    pairingConfirmedHere = false,
+                    pairingConfirmedByDesktop = false,
                     musicModePeakLevel = 0f,
                     microphoneLevel = 0f,
                     linkTelemetry = LinkTelemetry(),
@@ -485,7 +541,7 @@ class AndroidConnectionViewModel(
      * Indica si los medios deben capturarse de verdad (enlace real abierto y capturas disponibles).
      */
     private fun usesRealMedia(): Boolean =
-        realMedia != null && _uiState.value.useRealLink && socketLinkRepository.isConnected
+        realMedia != null && _uiState.value.useRealLink && socketLinkRepository.isConnected && _uiState.value.userDataAllowed
 
     /**
      * Pide a la vista el consentimiento de captura del sistema (Android 10+), necesario para el audio interno.
@@ -752,9 +808,15 @@ class AndroidConnectionViewModel(
      * Abre el enlace real con el ordenador por TCP y arranca los flujos de la sesión real.
      */
     private fun connectRealDesktop(desktop: RemoteDeviceDescriptor) {
+        val lan = lanDesktops[desktop.deviceId]
+        val medium = if (lan != null) TransportType.WIFI_LAN else TransportType.USB_CABLE
         viewModelScope.launch {
-            _uiState.update { it.copy(status = ConnectionStatus.PAIRING, statusMessage = "Conectando con el ordenador por USB…") }
-            val error = socketLinkRepository.connect(_uiState.value.direction)
+            _uiState.update { it.copy(status = ConnectionStatus.PAIRING, statusMessage = "Conectando con el ordenador por ${medium.shortLabel}…") }
+            val error = if (lan != null) {
+                socketLinkRepository.connect(_uiState.value.direction, targetHost = lan.host, targetPort = lan.port, medium = TransportType.WIFI_LAN)
+            } else {
+                socketLinkRepository.connect(_uiState.value.direction)
+            }
             if (error != null) {
                 _uiState.update { state ->
                     state.copy(
@@ -768,14 +830,17 @@ class AndroidConnectionViewModel(
                 state.copy(
                     status = ConnectionStatus.CONNECTED,
                     connectedDesktop = desktop,
-                    activeTransport = TransportType.USB_CABLE,
+                    activeTransport = medium,
                     pairingPin = null,
                     pairingVerified = false,
+                    pairingConfirmedHere = false,
+                    pairingConfirmedByDesktop = false,
+                    requiresPinConfirmation = medium == TransportType.WIFI_LAN,
                     linkTelemetry = LinkTelemetry(signalQualityPercent = 100),
-                    statusMessage = "Enlazado por cable USB; compara el PIN con el ordenador"
-                ).withLog(ActivityCategory.CONNECTION, "Enlace real abierto con ${desktop.deviceName}")
+                    statusMessage = "Enlazado por ${medium.displayLabel}; compara el PIN con el ordenador"
+                ).withLog(ActivityCategory.CONNECTION, "Enlace real abierto con ${desktop.deviceName} (${medium.shortLabel})")
             }
-            linkForeground?.show("Enlazado con el ordenador por USB", "Esperando el PIN del ordenador…")
+            linkForeground?.show("Enlazado con el ordenador por ${medium.shortLabel}", "Esperando el PIN del ordenador…")
             startRealSessionStreams()
         }
     }
@@ -790,6 +855,7 @@ class AndroidConnectionViewModel(
                 socketLinkRepository.events().collect { event -> applyDesktopLinkEvent(event) }
             },
             viewModelScope.launch {
+                _uiState.first { it.userDataAllowed || it.status != ConnectionStatus.CONNECTED }
                 if (_uiState.value.featureToggles.syncNotifications) {
                     _uiState.value.notifications.filterNot { it.isResolved }.forEach { socketLinkRepository.publishNotification(it) }
                 }
@@ -815,7 +881,7 @@ class AndroidConnectionViewModel(
      */
     private suspend fun publishPhoneClipboardChange(text: String) {
         val state = _uiState.value
-        if (!state.featureToggles.syncClipboard || text == lastClipboardFromDesktop || text == state.clipboardText) {
+        if (!state.featureToggles.syncClipboard || !state.userDataAllowed || text == lastClipboardFromDesktop || text == state.clipboardText) {
             return
         }
         socketLinkRepository.publishClipboard(text)
@@ -869,6 +935,10 @@ class AndroidConnectionViewModel(
                     state.copy(notifications = updated).withLog(ActivityCategory.NOTIFICATION, "Resolución recibida desde la PC")
                 }
             }
+            DesktopLinkEvent.DesktopConfirmed -> _uiState.update { state ->
+                state.copy(pairingConfirmedByDesktop = true, statusMessage = if (state.pairingConfirmedHere) "PIN confirmado en ambos equipos" else "El ordenador confirmó el PIN: confírmalo aquí")
+                    .withLog(ActivityCategory.CONNECTION, "PIN confirmado en el ordenador")
+            }
             is DesktopLinkEvent.Paired -> {
                 _uiState.update { state ->
                     state.copy(pairingPin = event.pairingPin, pairingVerified = true, statusMessage = "Emparejamiento verificado: compara el PIN con el ordenador")
@@ -896,6 +966,8 @@ class AndroidConnectionViewModel(
                 state.copy(linkTelemetry = state.linkTelemetry.copy(framesReceived = state.linkTelemetry.framesReceived + 1))
             }
             is DesktopLinkEvent.Closed -> {
+                val wasUsb = _uiState.value.activeTransport == TransportType.USB_CABLE
+                val fallback = lanDesktops.values.firstOrNull()?.toDescriptor()?.takeIf { wasUsb }
                 _uiState.update { state ->
                     state.copy(
                         status = ConnectionStatus.DISCONNECTED,
@@ -903,6 +975,8 @@ class AndroidConnectionViewModel(
                         activeTransport = null,
                         pairingPin = null,
                         pairingVerified = false,
+                        pairingConfirmedHere = false,
+                        pairingConfirmedByDesktop = false,
                         linkTelemetry = LinkTelemetry(),
                         featureToggles = LinkFeatureToggles(),
                         musicModePeakLevel = 0f,
@@ -912,6 +986,13 @@ class AndroidConnectionViewModel(
                 }
                 linkForeground?.stop()
                 stopAllStreams()
+                if (fallback != null) {
+                    _uiState.update { it.copy(statusMessage = "Cable desconectado: reconectando por Wi-Fi…") }
+                    viewModelScope.launch {
+                        delay(FALLBACK_DELAY_MS)
+                        connectRealDesktop(fallback)
+                    }
+                }
             }
         }
     }
@@ -955,6 +1036,8 @@ class AndroidConnectionViewModel(
         copy(activityLog = (activityLog + ActivityLogEntry(clock(), category, message)).takeLast(40))
 
     companion object {
+        private const val FALLBACK_DELAY_MS = 1_500L
+
         /**
          * Construye una instancia por defecto del ViewModel inyectando los repositorios de la capa Model; sin `context`
          * (pruebas) se omiten las integraciones con el sistema Android.
@@ -972,7 +1055,8 @@ class AndroidConnectionViewModel(
                 systemClipboardRepository = context?.let { AndroidSystemClipboardRepository(it) },
                 permissionChecker = context?.let { AndroidPermissionRepository(it) } ?: PermissionChecker { true },
                 linkForeground = context?.let { AndroidLinkForegroundRepository(it) },
-                realMedia = context?.let { RealMediaStreamer(socketLink, AndroidAudioCapture(), AndroidCameraCapture(it)) }
+                realMedia = context?.let { RealMediaStreamer(socketLink, AndroidAudioCapture(), AndroidCameraCapture(it)) },
+                lanDiscovery = context?.let { AndroidLanDiscoveryRepository(it) }
             )
         }
 

@@ -162,6 +162,27 @@ sealed class ChannelMessage {
     }
 
     /**
+     * Confirmación del usuario de que el PIN coincide en ambos equipos.
+     */
+    data class PairingConfirm(val confirmed: Boolean) : ChannelMessage()
+
+    /**
+     * Mensaje cifrado con AES-256-GCM tras el emparejamiento; `ciphertext` ocupa el resto de la carga útil.
+     */
+    class Sealed(val ciphertext: ByteArray) : ChannelMessage() {
+
+        /**
+         * Igualdad por contenido.
+         */
+        override fun equals(other: Any?): Boolean = other is Sealed && ciphertext.contentEquals(other.ciphertext)
+
+        /**
+         * Código hash coherente con [equals].
+         */
+        override fun hashCode(): Int = ciphertext.contentHashCode()
+    }
+
+    /**
      * Canal lógico por el que debe enviarse el mensaje.
      */
     val channel: ServiceChannel
@@ -171,7 +192,7 @@ sealed class ChannelMessage {
             is CameraMicCommand, is VideoFrame -> ServiceChannel.WEBCAM_MIC_STREAM
             is MusicModeCommand -> ServiceChannel.MUSIC_MODE_AUDIO
             is AudioPcmChunk -> if (stream == AudioStreamKind.MUSIC_MODE) ServiceChannel.MUSIC_MODE_AUDIO else ServiceChannel.WEBCAM_MIC_STREAM
-            is HandshakeHello, is Heartbeat, is PairingCommit, is PairingKey -> ServiceChannel.SESSION_CONTROL
+            is HandshakeHello, is Heartbeat, is PairingCommit, is PairingKey, is PairingConfirm, is Sealed -> ServiceChannel.SESSION_CONTROL
         }
 
     companion object {
@@ -232,6 +253,17 @@ object ChannelMessageCodec {
     private const val TAG_HANDSHAKE_HELLO = 0x50
     private const val TAG_PAIRING_COMMIT = 0x51
     private const val TAG_PAIRING_KEY = 0x52
+    private const val TAG_PAIRING_CONFIRM = 0x53
+
+    /**
+     * Etiqueta de [ChannelMessage.Sealed].
+     */
+    const val TAG_SEALED = 0x7F
+
+    /**
+     * Etiquetas que viajan siempre en claro (saludo, emparejamiento y latidos), incluso con el canal cifrado.
+     */
+    val PLAINTEXT_TAGS: Set<Int> = setOf(0x50, 0x51, 0x52, 0x60)
     private const val TAG_HEARTBEAT = 0x60
     private const val MAX_TEXT_BYTES = 0xFFFF
 
@@ -314,6 +346,14 @@ object ChannelMessageCodec {
                 out.blob(message.publicKey)
                 out.blob(message.nonce)
             }
+            is ChannelMessage.PairingConfirm -> {
+                out.byte(TAG_PAIRING_CONFIRM)
+                out.flag(message.confirmed)
+            }
+            is ChannelMessage.Sealed -> {
+                out.byte(TAG_SEALED)
+                out.raw(message.ciphertext)
+            }
         }
         return out.toByteArray()
     }
@@ -365,6 +405,8 @@ object ChannelMessageCodec {
             TAG_VIDEO_FRAME -> ChannelMessage.VideoFrame(reader.u32(), reader.u16(), reader.u16(), reader.blob())
             TAG_PAIRING_COMMIT -> ChannelMessage.PairingCommit(reader.blob())
             TAG_PAIRING_KEY -> ChannelMessage.PairingKey(reader.blob(), reader.blob())
+            TAG_PAIRING_CONFIRM -> ChannelMessage.PairingConfirm(reader.flag())
+            TAG_SEALED -> ChannelMessage.Sealed(reader.rest())
             else -> throw ChannelProtocolException(ProtocolErrorKind.UNKNOWN_TAG)
         }
         reader.finish()
@@ -529,6 +571,11 @@ object ChannelMessageCodec {
                 throw ChannelProtocolException(ProtocolErrorKind.INVALID_UTF8)
             }
         }
+
+        /**
+         * Consume los bytes restantes.
+         */
+        fun rest(): ByteArray = bytes.copyOfRange(position, bytes.size).also { position = bytes.size }
 
         /**
          * Lee un bloque binario prefijado por longitud u32 sin exceder [MAX_BLOB_BYTES].

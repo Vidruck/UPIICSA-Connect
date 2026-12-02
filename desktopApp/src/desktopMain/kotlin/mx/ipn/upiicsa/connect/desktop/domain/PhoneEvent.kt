@@ -53,6 +53,18 @@ sealed class PhoneEvent {
     data class PairingVerified(val pin: Int) : PhoneEvent()
 
     /**
+     * El usuario confirmó en el teléfono que el PIN coincide.
+     */
+    data object PhoneConfirmedPairing : PhoneEvent()
+
+    /**
+     * Indica si el evento lleva datos del usuario (notificaciones, portapapeles, audio o video), que por Wi-Fi solo se
+     * aceptan tras confirmar el PIN en ambos equipos.
+     */
+    fun carriesUserData(): Boolean = this is IncomingNotification || this is ClipboardFromPhone || this is MusicPcmBlock ||
+        this is MicrophonePcmBlock || this is CameraFrame
+
+    /**
      * El usuario activó o detuvo Music Mode desde el teléfono.
      */
     data class PhoneMusicModeChanged(val enabled: Boolean) : PhoneEvent()
