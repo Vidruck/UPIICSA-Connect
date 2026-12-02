@@ -59,6 +59,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import mx.ipn.upiicsa.connect.android.model.permissions.PermissionPurpose
 import mx.ipn.upiicsa.connect.android.viewmodel.AndroidConnectionUiState
 import mx.ipn.upiicsa.connect.shared.model.ConnectionDirection
 import mx.ipn.upiicsa.connect.shared.model.ConnectionStatus
@@ -120,7 +121,8 @@ fun EnlaceTab(
     onConnect: (RemoteDeviceDescriptor) -> Unit,
     onDisconnect: () -> Unit,
     onRescan: () -> Unit,
-    onRealLinkToggle: (Boolean) -> Unit
+    onRealLinkToggle: (Boolean) -> Unit,
+    onRetryPermission: (PermissionPurpose) -> Unit
 ) {
     val tokens = UpiicsaThemeTokens.extendedColors
     TabColumn {
@@ -185,6 +187,9 @@ fun EnlaceTab(
             }
         }
 
+        if (uiState.useRealLink) {
+            PermissionDeniedCard(uiState, PermissionPurpose.STATUS_NOTIFICATION, onRetryPermission)
+        }
         SectionCard(title = "Preferencias de enlace", subtitle = "USB siempre tiene prioridad automática", icon = Icons.Rounded.Route) {
             ServiceToggleRow(
                 icon = Icons.Rounded.Usb,
@@ -464,13 +469,15 @@ fun PortapapelesTab(
 fun MultimediaTab(
     uiState: AndroidConnectionUiState,
     onToggleMusic: (Boolean) -> Unit,
-    onToggleCameraMic: (Boolean, Boolean) -> Unit
+    onToggleCameraMic: (Boolean, Boolean) -> Unit,
+    onRetryPermission: (PermissionPurpose) -> Unit
 ) {
     val connected = uiState.status == ConnectionStatus.CONNECTED
     val tokens = UpiicsaThemeTokens.extendedColors
     val music = uiState.featureToggles.musicMode
     val cameraMic = uiState.featureToggles.remoteCameraMic
     TabColumn {
+        PermissionDeniedCard(uiState, PermissionPurpose.CAMERA_MIC, onRetryPermission)
         SectionCard(
             title = "Music Mode",
             subtitle = "El audio se reproduce en la tarjeta de sonido de la PC",

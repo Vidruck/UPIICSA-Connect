@@ -1,4 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">UPIICSA-Connect</string>
+    <string name="canal_enlace_nombre">Estado del enlace</string>
+    <string name="canal_enlace_descripcion">Notificación persistente mientras el teléfono está enlazado con el ordenador.</string>
+    <string name="accion_desconectar">Desconectar</string>
 </resources>

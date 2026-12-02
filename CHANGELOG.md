@@ -18,6 +18,8 @@ Todas las versiones se publican en la sección *Releases* del repositorio. Las v
 - Android (con el enlace real): espejo de las notificaciones reales del teléfono con respuesta en línea, «marcar como leída» y descarte desde la PC (requiere conceder el acceso a notificaciones), y portapapeles real del sistema. Aún sin probar en un dispositivo físico.
 
 - GNU/Linux: las notificaciones del teléfono en el escritorio incluyen botones **Marcar como leída** y **Descartar** (y **Responder** en línea en KDE Plasma); la acción se aplica en el teléfono.
+- Android: notificación de estado persistente mientras el enlace real está abierto (nombre del ordenador, PIN y botón **Desconectar**); el enlace sigue activo con la app en segundo plano.
+- Android: la cámara, el micrófono y Music Mode piden permiso al activarse; si se niega se explica para qué se usa y se ofrece reintentar o abrir los ajustes de la app. El permiso de notificaciones (Android 13+) es opcional. Aún sin probar en un dispositivo físico.
 - Documentación técnica por tema en `docs/` con índice (`docs/README.md`), capturas comentadas, diagramas de navegación, componentes y ER, y auditoría del código generado con IA.
 - Accesibilidad: los interruptores se anuncian con su título y descripción y toda la fila es táctil; el PIN se lee dígito por dígito; los medidores informan su porcentaje; el mensaje de estado de Android se anuncia al cambiar.
 

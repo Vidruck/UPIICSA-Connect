@@ -81,6 +81,7 @@ fun AndroidConnectionPanelScreen(viewModel: AndroidConnectionViewModel) {
                 )
             }
         ) { padding ->
+            PermissionRequestEffect(request = uiState.pendingPermissionRequest, onResult = viewModel::onPermissionsResult)
             Box(modifier = Modifier.fillMaxSize().padding(padding)) {
                 when (uiState.selectedTab) {
                     AndroidTab.ENLACE -> EnlaceTab(
@@ -90,7 +91,8 @@ fun AndroidConnectionPanelScreen(viewModel: AndroidConnectionViewModel) {
                         onConnect = viewModel::connectToDesktop,
                         onDisconnect = viewModel::disconnectDesktop,
                         onRescan = viewModel::cargarEstadoInicial,
-                        onRealLinkToggle = viewModel::setRealLinkEnabled
+                        onRealLinkToggle = viewModel::setRealLinkEnabled,
+                        onRetryPermission = viewModel::retryPermissions
                     )
                     AndroidTab.AVISOS -> AvisosTab(
                         uiState = uiState,
@@ -106,7 +108,8 @@ fun AndroidConnectionPanelScreen(viewModel: AndroidConnectionViewModel) {
                     AndroidTab.MULTIMEDIA -> MultimediaTab(
                         uiState = uiState,
                         onToggleMusic = viewModel::toggleMusicMode,
-                        onToggleCameraMic = viewModel::toggleCameraAndMic
+                        onToggleCameraMic = viewModel::toggleCameraAndMic,
+                        onRetryPermission = viewModel::retryPermissions
                     )
                     AndroidTab.PANTALLA -> PantallaTab(
                         uiState = uiState,

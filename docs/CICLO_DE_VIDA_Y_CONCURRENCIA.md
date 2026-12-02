@@ -12,6 +12,7 @@ Cubre la gestión del ciclo de vida de la app y de sus Activities/Fragments/serv
 | `AndroidConnectionViewModel` | `ViewModel` de Jetpack | `viewModels { Factory }` en `MainActivity` | La Activity no termine definitivamente (sobrevive a rotaciones, cambios de tema e idioma). |
 | `UpiicsaNotificationListenerService` | `NotificationListenerService` | El sistema, al conceder «Acceso a notificaciones» | El permiso siga concedido (lo enlaza y desenlaza el sistema). |
 | `NotificationListenerHub` | Objeto de proceso | Primer acceso | El proceso exista; une el servicio anterior con el repositorio. |
+| `LinkForegroundService` *(IA-014)* | `Service` en primer plano, tipo `connectedDevice` | `AndroidLinkForegroundRepository.show()` al abrir el enlace real | Exista el enlace real; se detiene al desconectar, al cerrarse el enlace o al destruirse el ViewModel. |
 
 ### ¿Por qué una sola Activity y sin Fragments?
 La interfaz está escrita por completo en **Jetpack Compose**: cada pestaña es una función `@Composable` (`EnlaceTab`, `AvisosTab`, …) y la pestaña activa es parte del estado del ViewModel. Los Fragments solo aportarían un segundo ciclo de vida que sincronizar con el de la Activity y transacciones de `FragmentManager`, sin beneficio con Compose. Es la arquitectura *single-Activity* recomendada por Google para apps Compose.
@@ -40,12 +41,36 @@ stateDiagram-v2
 | `onResume` | `viewModel.refreshSystemAccess()`: (1) vuelve a consultar si el usuario concedió el acceso a notificaciones en los ajustes del sistema y, si es nuevo, recarga las notificaciones activas y reinicia los flujos; (2) relee el **portapapeles** del sistema y lo envía al ordenador si cambió (Android 10+ solo permite leerlo con la app en primer plano). | `MainActivity.kt`, `AndroidConnectionViewModel.kt` |
 | `onPause` / `onStop` | Sin código propio. La UI deja de recolectar el estado automáticamente gracias a `collectAsStateWithLifecycle` (se detiene por debajo de `STARTED`), lo que ahorra trabajo de dibujo y batería. El ViewModel y el enlace siguen activos. | `AndroidConnectionPanelScreen.kt` |
 | `onDestroy` (rotación) | Compose se descarta y se vuelve a crear; el ViewModel continúa. | — |
-| `onDestroy` (salida definitiva) | Android llama a `ViewModel.onCleared()`: `viewModelScope` se cancela, lo que cancela la recolección de `incoming()` y **cierra el socket** (`FrameSocketChannel` cierra el socket al cancelarse). | `FrameSocketChannel.kt` |
+| `onDestroy` (salida definitiva) | Android llama a `ViewModel.onCleared()`: se detiene el servicio en primer plano, se cierra el socket y `viewModelScope` se cancela (lo que también cancela la recolección de `incoming()`). | `AndroidConnectionViewModel.kt`, `FrameSocketChannel.kt` |
 
 ### Ciclo de vida del ViewModel y de sus flujos
 - `init` → `cargarEstadoInicial()` busca ordenadores y carga las notificaciones activas.
 - Cada sesión guarda sus `Job` (`sessionJobs`, `musicJob`, `microphoneJob`, `frameJob`); `stopAllStreams()` los cancela al desconectar, al cerrarse el enlace o al cambiar de modo.
 - El reloj de animación (`frameJob`) solo corre mientras alguna vista previa lo necesita (`refreshFrameClock`).
+
+### Servicio en primer plano y segundo plano *(IA-014)*
+Al pulsar **Inicio** o cambiar de app, la Activity pasa a `onStop` pero el ViewModel (y con él el socket) sigue vivo. Sin más, Android podría matar el proceso en segundo plano para liberar memoria y el enlace caería. Por eso, al abrir el **enlace real** el ViewModel llama a `LinkForegroundController.show()`, que inicia `LinkForegroundService`:
+
+```mermaid
+sequenceDiagram
+    participant VM as AndroidConnectionViewModel
+    participant R as AndroidLinkForegroundRepository
+    participant S as LinkForegroundService
+    participant N as Notificación de estado
+    VM->>R: show("Enlazado…", "Esperando el PIN…")
+    R->>S: startForegroundService(ACTION_SHOW)
+    S->>N: startForeground(connectedDevice)
+    VM->>R: show("Enlazado con PC", "PIN 123 456 · cable USB")
+    R->>S: ACTION_SHOW (actualiza el texto)
+    N-->>S: «Desconectar» (PendingIntent inmutable)
+    S-->>VM: LinkServiceBridge.requestDisconnect() → disconnectDesktop()
+    VM->>R: stop() → stopService
+```
+
+- El servicio **no contiene lógica de negocio** ni referencia al ViewModel: solo dibuja la notificación y reenvía «Desconectar» por un `SharedFlow` de proceso (`LinkServiceBridge`), que el ViewModel recolecta desde `init`.
+- Tipo `connectedDevice` (Android 14 exige declararlo; se acompaña de `CHANGE_NETWORK_STATE`). Si Android rechaza el primer plano (por ejemplo, al intentar iniciarlo desde segundo plano en Android 12+), la excepción se captura y el enlace sigue sin notificación.
+- `START_NOT_STICKY`: si el sistema mata el proceso, el servicio no se recrea vacío; el usuario vuelve a conectar y comparar el PIN.
+- La notificación abre la app con un `PendingIntent` explícito e inmutable a `MainActivity` (`launchMode="singleTop"`, para no apilar otra instancia).
 
 ### Ciclo de vida del servicio de notificaciones
 - Android crea `UpiicsaNotificationListenerService` cuando el usuario concede el acceso y llama a `onListenerConnected` → el servicio registra en el *hub* las notificaciones activas y se ofrece como ejecutor de resoluciones.

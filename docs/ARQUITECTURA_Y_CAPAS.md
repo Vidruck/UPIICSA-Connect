@@ -138,6 +138,8 @@ Las reglas anteriores se verifican automáticamente con `ArchitectureRulesTest` 
    - `notifications/UpiicsaNotificationListenerService` + `NotificationListenerHub`: Android crea el servicio al conceder el acceso a notificaciones; el *hub* compartido del proceso lo une con el repositorio. `NotificationMapper` (puro, probado en la JVM) decide qué notificaciones se espejan, y el servicio ejecuta las resoluciones con `RemoteInput`, la acción semántica de lectura o `cancelNotification`.
    - `AndroidSystemClipboardRepository`: `ClipboardManager` real (escritura del texto de la PC y escucha de copias mientras la app está en primer plano).
    - `AndroidMediaStreamRepository`: Music Mode (cada bloque PCM pasa por el DSP del core), micrófono, cámara y receptor de monitor secundario.
+   - `permissions/AppPermissions.kt` *(IA-014)*: `AppPermission`, `PermissionPurpose`, `PermissionRules` (puras, probadas en la JVM) y `AndroidPermissionRepository` (`checkSelfPermission`).
+   - `service/LinkForegroundService` *(IA-014)*: servicio en primer plano `connectedDevice` con la notificación de estado; `AndroidLinkForegroundRepository` lo controla y `LinkServiceBridge` reenvía «Desconectar» al ViewModel sin acoplarlos.
    - `AndroidSocketLinkRepository`: enlace real con el ordenador (`127.0.0.1:47800` vía `adb reverse`) sobre `FrameSocketChannel`; devuelve los latidos como eco, traduce mensajes a `DesktopLinkEvent` y espeja notificaciones y portapapeles.
    - `nativecore/JniRustCoreBridge`: implementación de `RustCoreBridgeContract` sobre `libupiicsa_core_rs.so` (métodos `external` enlazados con `core-rust/src/jni_bridge.rs`, que delega en las mismas funciones de `ffi_bridge.rs`). `AndroidNativeCoreLoader.loadOrDummy()` la carga con `System.loadLibrary` y recurre a `DummyRustCoreBridge` si el APK no incluye el binario (compilaciones debug sin NDK). La fábrica del ViewModel inyecta el resultado en los repositorios, por lo que ViewModel y vistas siguen dependiendo solo del contrato.
 2. **ViewModel (`viewmodel/AndroidConnectionViewModel.kt`):**
@@ -352,6 +354,11 @@ flowchart TB
             RD["AndroidDeviceRepository (simulado)"]
         end
         NLS["«Service» UpiicsaNotificationListenerService"]
+        FGS["«Service» LinkForegroundService<br/>(notificación de estado)"]
+        RF["AndroidLinkForegroundRepository"]
+        RPm["AndroidPermissionRepository"]
+        VM --> RF --> FGS
+        VM --> RPm
         HUB["NotificationListenerHub"]
         JNI["JniRustCoreBridge → libupiicsa_core_rs.so"]
         MA --> UI --> VM --> Repos
