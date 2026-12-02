@@ -4,6 +4,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.launch
@@ -31,10 +32,24 @@ class SystemProcessLineStreamer : ProcessLineStreamer {
      */
     override fun lines(command: List<String>): Flow<String> = flow {
         val process = try {
-            ProcessBuilder(command).redirectErrorStream(false).redirectError(ProcessBuilder.Redirect.DISCARD).start()
+            ProcessBuilder(command).redirectError(ProcessBuilder.Redirect.DISCARD).start()
         } catch (error: IOException) {
             return@flow
         }
+        process.outputStream.close()
+        emitAll(ExistingProcessLines.of(process))
+    }
+}
+
+/**
+ * Lectura cancelable de la salida estándar de un proceso ya iniciado.
+ */
+object ExistingProcessLines {
+
+    /**
+     * Flujo de líneas de `process` en el grupo de E/S; cancelar la recolección destruye el proceso.
+     */
+    fun of(process: Process): Flow<String> = flow {
         coroutineScope {
             // [DECISIÓN TÉCNICA]: La lectura bloqueante no responde a la cancelación; destruir el proceso la desbloquea y evita monitores huérfanos de D-Bus.
             val watcher = launch {
@@ -45,7 +60,6 @@ class SystemProcessLineStreamer : ProcessLineStreamer {
                 }
             }
             try {
-                process.outputStream.close()
                 val reader = process.inputStream.bufferedReader()
                 while (true) {
                     val line = reader.readLine() ?: break

@@ -7,8 +7,11 @@ import mx.ipn.upiicsa.connect.desktop.adapters.os.linux.FreedesktopNotifyCommand
 import mx.ipn.upiicsa.connect.desktop.adapters.os.linux.FreedesktopSignal
 import mx.ipn.upiicsa.connect.desktop.adapters.os.linux.FreedesktopSignalParser
 import mx.ipn.upiicsa.connect.desktop.adapters.os.linux.LinuxFreedesktopNotificationAdapter
+import mx.ipn.upiicsa.connect.desktop.adapters.os.windows.WindowsToastHostScript
 import mx.ipn.upiicsa.connect.desktop.adapters.os.windows.WindowsToastScripts
+import mx.ipn.upiicsa.connect.desktop.adapters.os.windows.WindowsWinRtNotificationAdapter
 import mx.ipn.upiicsa.connect.desktop.adapters.process.ExecutableLocator
+import mx.ipn.upiicsa.connect.desktop.adapters.process.InteractiveProcess
 import mx.ipn.upiicsa.connect.desktop.adapters.process.ProcessResult
 import mx.ipn.upiicsa.connect.desktop.adapters.process.SystemProcessRunner
 import mx.ipn.upiicsa.connect.shared.model.NotificationResolutionAction
@@ -193,6 +196,50 @@ class NotificationAdaptersTest {
             ),
             adapter.systemActions().toList()
         )
+    }
+
+    /**
+     * Verifica el protocolo con el proceso residente de toasts: botones, órdenes en Base64 y análisis de avisos.
+     */
+    @Test
+    fun protocoloDelHostDeToasts() {
+        val xml = WindowsToastHostScript.toastXmlWithActions(hostil, hostil, supportsInlineReply = true)
+        assertTrue(xml.contains("hint-inputId=\"respuesta\""))
+        assertFalse(WindowsToastHostScript.toastXmlWithActions("a", "b", supportsInlineReply = false).contains("respuesta"))
+        val command = WindowsToastHostScript.showCommand("0123456789abcdef", xml)
+        assertFalse(command.contains("Remove-Item"))
+        assertEquals(3, command.split(' ').size)
+        val reply = Base64.getEncoder().encodeToString("Voy ✓".toByteArray(Charsets.UTF_8))
+        assertEquals(
+            WindowsToastHostScript.ToastAction("0123456789abcdef", "responder", "Voy ✓"),
+            WindowsToastHostScript.parseAction("ACCION 0123456789abcdef responder $reply")
+        )
+        assertNull(WindowsToastHostScript.parseAction("ACCION 0123456789abcdef borrar-todo "))
+        assertNull(WindowsToastHostScript.parseAction("ACCION xyz leida "))
+    }
+
+    /**
+     * Verifica que el adaptador de Windows envíe órdenes al proceso residente y traduzca sus avisos.
+     */
+    @Test
+    fun windowsTraduceBotonesDelToast() = runBlocking {
+        val tag = WindowsToastScripts.tagFor("n-1")
+        val reply = Base64.getEncoder().encodeToString("Listo".toByteArray(Charsets.UTF_8))
+        val host = object : InteractiveProcess {
+            val sent = mutableListOf<String>()
+            override fun sendLine(line: String): Boolean = sent.add(line)
+            override val output = flowOf("ACCION $tag leida ", "ACCION 0000000000000000 descartar ", "ACCION $tag responder $reply")
+            override fun close() = Unit
+        }
+        val adapter = WindowsWinRtNotificationAdapter { host }
+        adapter.publishPhoneNotification(NOTIFICACION)
+        assertTrue(host.sent.single().startsWith("MOSTRAR $tag "))
+        assertEquals(
+            listOf(NotificationResolutionAction.MarkAsRead("n-1"), NotificationResolutionAction.QuickReply("n-1", "Listo")),
+            adapter.systemActions().toList()
+        )
+        adapter.dispatchResolutionFeedback(NotificationResolutionAction.Dismiss("n-1"))
+        assertEquals("RETIRAR $tag", host.sent.last())
     }
 
     private companion object {
