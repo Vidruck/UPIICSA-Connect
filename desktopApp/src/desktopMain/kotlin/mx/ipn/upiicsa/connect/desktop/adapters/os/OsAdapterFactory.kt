@@ -70,7 +70,7 @@ object OsAdapterFactory {
                 platform = DesktopOsPlatform.GNU_LINUX,
                 notificationPort = if (systemIntegration) LinuxFreedesktopNotificationAdapter.forHost() else LinuxFreedesktopNotificationAdapter(),
                 clipboardPort = if (systemIntegration) LinuxClipboardAdapter.forHost() else LinuxClipboardAdapter(),
-                virtualDisplayPort = LinuxVirtualDisplayAdapter(),
+                virtualDisplayPort = if (systemIntegration) LinuxVirtualDisplayAdapter.forHost() else LinuxVirtualDisplayAdapter(),
                 virtualCameraMicPort = if (systemIntegration) LinuxV4l2CameraMicAdapter.forHost() else LinuxV4l2CameraMicAdapter(),
                 audioSinkPort = LinuxPipeWireAudioSinkAdapter.forHost()
             )
@@ -78,7 +78,7 @@ object OsAdapterFactory {
                 platform = DesktopOsPlatform.WINDOWS,
                 notificationPort = if (systemIntegration) WindowsWinRtNotificationAdapter.forHost() else WindowsWinRtNotificationAdapter(),
                 clipboardPort = if (systemIntegration) WindowsWin32ClipboardAdapter.forHost() else WindowsWin32ClipboardAdapter(),
-                virtualDisplayPort = WindowsIddCxDisplayAdapter(),
+                virtualDisplayPort = if (systemIntegration) WindowsIddCxDisplayAdapter.forHost() else WindowsIddCxDisplayAdapter(),
                 virtualCameraMicPort = WindowsDirectShowCameraMicAdapter(),
                 audioSinkPort = WindowsWasapiAudioSinkAdapter.forHost()
             )

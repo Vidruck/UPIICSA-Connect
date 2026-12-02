@@ -10,6 +10,7 @@ import mx.ipn.upiicsa.connect.shared.model.ConnectionDirection
 import mx.ipn.upiicsa.connect.shared.model.NotificationResolutionAction
 import mx.ipn.upiicsa.connect.shared.model.PhoneNotificationItem
 import mx.ipn.upiicsa.connect.shared.model.RemoteDeviceDescriptor
+import mx.ipn.upiicsa.connect.shared.model.SecondaryDisplayConfig
 import mx.ipn.upiicsa.connect.shared.model.TransportType
 import mx.ipn.upiicsa.connect.shared.protocol.ChannelMessage
 import mx.ipn.upiicsa.connect.shared.protocol.ChannelMessageCodec
@@ -31,6 +32,16 @@ sealed class DesktopLinkEvent {
      * Emparejamiento ECDH concluido: `pairingPin` es el código SAS que también muestra el ordenador.
      */
     data class Paired(val pairingPin: Int) : DesktopLinkEvent()
+
+    /**
+     * Unidad NAL H.264 de la pantalla del ordenador.
+     */
+    class DisplayChunk(val nal: ByteArray, val width: Int, val height: Int) : DesktopLinkEvent()
+
+    /**
+     * El ordenador activó o detuvo el monitor secundario.
+     */
+    data class DisplayRequested(val config: SecondaryDisplayConfig) : DesktopLinkEvent()
 
     /**
      * El usuario confirmó en el ordenador que el PIN coincide.
@@ -183,6 +194,12 @@ class AndroidSocketLinkRepository(
                     }
                 }
                 is ChannelMessage.CodecSupport -> desktopCodecs = message
+                is ChannelMessage.DisplayVideoChunk -> emit(DesktopLinkEvent.DisplayChunk(message.data, message.width, message.height))
+                is ChannelMessage.DisplayCommand -> emit(
+                    DesktopLinkEvent.DisplayRequested(
+                        SecondaryDisplayConfig(message.enabled, message.width, message.height, message.fps, message.touchReturn)
+                    )
+                )
                 is ChannelMessage.PairingConfirm ->
                     if (message.confirmed && link.isEncrypted) emit(DesktopLinkEvent.DesktopConfirmed)
                 is ChannelMessage.MusicModeCommand -> emit(DesktopLinkEvent.MusicModeRequested(message.enabled))

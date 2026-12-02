@@ -242,12 +242,28 @@ class DesktopConnectionService(
     /**
      * Configura el monitor virtual secundario y envía un cuadro inicial de comprobación cuando está activo.
      */
-    override suspend fun toggleSecondaryDisplay(config: SecondaryDisplayConfig): DesktopSessionState {
-        if (config.enabled) {
-            virtualDisplayPort.startVirtualDisplay(config)
-            transportPort.sendChannelPayload(ServiceChannel.SECONDARY_DISPLAY_VIDEO, virtualDisplayPort.captureCurrentFrame())
+    override suspend fun toggleSecondaryDisplay(config: SecondaryDisplayConfig): DesktopSessionState =
+        applySecondaryDisplay(config, notifyPhone = true)
+
+    /**
+     * Inicia o detiene el monitor secundario y, si `notifyPhone`, envía la orden a la tablet.
+     */
+    private suspend fun applySecondaryDisplay(config: SecondaryDisplayConfig, notifyPhone: Boolean): DesktopSessionState {
+        val ready = if (config.enabled) {
+            virtualDisplayPort.startVirtualDisplay(config).also { started ->
+                if (started && !linkMode.realActive) {
+                    transportPort.sendChannelPayload(ServiceChannel.SECONDARY_DISPLAY_VIDEO, virtualDisplayPort.captureCurrentFrame())
+                }
+            }
         } else {
             virtualDisplayPort.stopVirtualDisplay()
+            true
+        }
+        if (!ready) {
+            return mutate { log(clock(), ActivityCategory.DISPLAY, "No se pudo capturar la pantalla (requiere X11 o Windows con ffmpeg)") }
+        }
+        if (notifyPhone) {
+            sendMessage(ChannelMessage.DisplayCommand(config.enabled, config.widthPx, config.heightPx, config.targetFps, config.touchInputReturnEnabled))
         }
         return mutate {
             updateFeatures { it.copy(secondaryDisplay = config) }
@@ -458,6 +474,14 @@ class DesktopConnectionService(
                 confirmPairing(event.pin)
                 log(clock(), ActivityCategory.CONNECTION, "Emparejamiento ECDH verificado (PIN ${DisplayFormatters.pairingPin(event.pin)})")
             }
+            is PhoneEvent.PhoneDisplayChanged ->
+                if (toggles.secondaryDisplay.enabled == event.config.enabled) current else applySecondaryDisplay(event.config, notifyPhone = false)
+            is PhoneEvent.TouchInput -> {
+                if (toggles.secondaryDisplay.enabled && toggles.secondaryDisplay.touchInputReturnEnabled) {
+                    virtualDisplayPort.injectPointer(event.action, event.x, event.y)
+                }
+                current
+            }
             is PhoneEvent.PhoneConfirmedPairing -> mutate {
                 confirmPairingBy(here = false)
                 log(clock(), ActivityCategory.CONNECTION, "PIN confirmado en el teléfono")
@@ -518,6 +542,23 @@ class DesktopConnectionService(
                 pushClipboardText(text)
             }
         }
+    }
+
+    /**
+     * Transmite la pantalla capturada a la tablet mientras el monitor secundario esté activo (suspende indefinidamente).
+     */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    override suspend fun runDisplayStreamLoop() {
+        var sequence = 0L
+        sessionState
+            .map { state ->
+                state.featureToggles.secondaryDisplay.takeIf { state.status == ConnectionStatus.CONNECTED && it.enabled && state.userDataAllowed }
+            }
+            .distinctUntilChanged()
+            .flatMapLatest { config -> if (config == null) emptyFlow() else virtualDisplayPort.encodedStream(config).map { config to it } }
+            .collect { (config, nal) ->
+                sendMessage(ChannelMessage.DisplayVideoChunk(sequence++, config.widthPx, config.heightPx, nal))
+            }
     }
 
     /**

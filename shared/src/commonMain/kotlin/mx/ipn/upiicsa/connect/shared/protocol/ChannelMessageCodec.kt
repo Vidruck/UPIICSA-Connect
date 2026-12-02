@@ -172,6 +172,38 @@ sealed class ChannelMessage {
     data class CodecSupport(val h264: Boolean, val opus: Boolean) : ChannelMessage()
 
     /**
+     * Orden de monitor secundario en ambos sentidos: activar o detener el espejo con resolución, tasa y retorno táctil.
+     */
+    data class DisplayCommand(val enabled: Boolean, val width: Int, val height: Int, val fps: Int, val touchReturn: Boolean) : ChannelMessage()
+
+    /**
+     * Unidad NAL H.264 (Annex B, con código de inicio) de la pantalla del ordenador hacia la tablet.
+     */
+    class DisplayVideoChunk(val sequence: Long, val width: Int, val height: Int, val data: ByteArray) : ChannelMessage() {
+
+        /**
+         * Igualdad por contenido.
+         */
+        override fun equals(other: Any?): Boolean = other is DisplayVideoChunk && sequence == other.sequence &&
+            width == other.width && height == other.height && data.contentEquals(other.data)
+
+        /**
+         * Código hash coherente con [equals].
+         */
+        override fun hashCode(): Int = sequence.hashCode() * 31 + data.contentHashCode()
+
+        /**
+         * Representación breve sin volcar los datos.
+         */
+        override fun toString(): String = "DisplayVideoChunk(seq=$sequence, ${width}x$height, ${data.size} B)"
+    }
+
+    /**
+     * Toque en la tablet: acción (0 presionar, 1 mover, 2 soltar) y coordenadas normalizadas en diezmilésimas (0..10000).
+     */
+    data class TouchInput(val action: Int, val xTenThousandths: Int, val yTenThousandths: Int) : ChannelMessage()
+
+    /**
      * Unidad de acceso H.264 (Annex B) de la cámara; `rotationDegrees` es el giro horario necesario para verla derecha.
      */
     class EncodedVideoFrame(
@@ -255,6 +287,7 @@ sealed class ChannelMessage {
             is ClipboardText -> ServiceChannel.CLIPBOARD_SYNC
             is CameraMicCommand, is VideoFrame, is EncodedVideoFrame -> ServiceChannel.WEBCAM_MIC_STREAM
             is MusicModeCommand -> ServiceChannel.MUSIC_MODE_AUDIO
+            is DisplayCommand, is DisplayVideoChunk, is TouchInput -> ServiceChannel.SECONDARY_DISPLAY_VIDEO
             is AudioPcmChunk -> if (stream == AudioStreamKind.MUSIC_MODE) ServiceChannel.MUSIC_MODE_AUDIO else ServiceChannel.WEBCAM_MIC_STREAM
             is EncodedAudioChunk -> if (stream == AudioStreamKind.MUSIC_MODE) ServiceChannel.MUSIC_MODE_AUDIO else ServiceChannel.WEBCAM_MIC_STREAM
             is HandshakeHello, is Heartbeat, is PairingCommit, is PairingKey, is PairingConfirm, is CodecSupport, is Sealed -> ServiceChannel.SESSION_CONTROL
@@ -314,6 +347,9 @@ object ChannelMessageCodec {
     private const val TAG_CAMERA_MIC_COMMAND = 0x30
     private const val TAG_VIDEO_FRAME = 0x31
     private const val TAG_ENCODED_VIDEO_FRAME = 0x32
+    private const val TAG_DISPLAY_VIDEO_CHUNK = 0x33
+    private const val TAG_DISPLAY_COMMAND = 0x34
+    private const val TAG_TOUCH_INPUT = 0x70
     private const val TAG_MUSIC_MODE_COMMAND = 0x40
     private const val TAG_AUDIO_PCM_CHUNK = 0x41
     private const val TAG_ENCODED_AUDIO_CHUNK = 0x42
@@ -418,6 +454,27 @@ object ChannelMessageCodec {
                 out.byte(TAG_PAIRING_CONFIRM)
                 out.flag(message.confirmed)
             }
+            is ChannelMessage.DisplayCommand -> {
+                out.byte(TAG_DISPLAY_COMMAND)
+                out.flag(message.enabled)
+                out.u16(message.width.coerceIn(0, 0xFFFF))
+                out.u16(message.height.coerceIn(0, 0xFFFF))
+                out.byte(message.fps.coerceIn(0, 0xFF))
+                out.flag(message.touchReturn)
+            }
+            is ChannelMessage.DisplayVideoChunk -> {
+                out.byte(TAG_DISPLAY_VIDEO_CHUNK)
+                out.u32(message.sequence)
+                out.u16(message.width.coerceIn(0, 0xFFFF))
+                out.u16(message.height.coerceIn(0, 0xFFFF))
+                out.blob(message.data)
+            }
+            is ChannelMessage.TouchInput -> {
+                out.byte(TAG_TOUCH_INPUT)
+                out.byte(message.action)
+                out.u16(message.xTenThousandths.coerceIn(0, 10_000))
+                out.u16(message.yTenThousandths.coerceIn(0, 10_000))
+            }
             is ChannelMessage.CodecSupport -> {
                 out.byte(TAG_CODEC_SUPPORT)
                 out.flag(message.h264)
@@ -497,6 +554,17 @@ object ChannelMessageCodec {
             TAG_PAIRING_KEY -> ChannelMessage.PairingKey(reader.blob(), reader.blob())
             TAG_PAIRING_CONFIRM -> ChannelMessage.PairingConfirm(reader.flag())
             TAG_CODEC_SUPPORT -> ChannelMessage.CodecSupport(reader.flag(), reader.flag())
+            TAG_DISPLAY_COMMAND -> ChannelMessage.DisplayCommand(reader.flag(), reader.u16(), reader.u16(), reader.u8(), reader.flag())
+            TAG_DISPLAY_VIDEO_CHUNK -> ChannelMessage.DisplayVideoChunk(reader.u32(), reader.u16(), reader.u16(), reader.blob())
+            TAG_TOUCH_INPUT -> {
+                val action = reader.u8().takeIf { it in 0..2 } ?: throw ChannelProtocolException(ProtocolErrorKind.INVALID_ENUM_VALUE)
+                val x = reader.u16()
+                val y = reader.u16()
+                if (x > 10_000 || y > 10_000) {
+                    throw ChannelProtocolException(ProtocolErrorKind.INVALID_ENUM_VALUE)
+                }
+                ChannelMessage.TouchInput(action, x, y)
+            }
             TAG_ENCODED_VIDEO_FRAME -> {
                 val sequence = reader.u32()
                 val keyFrame = reader.flag()

@@ -34,6 +34,9 @@ class ChannelMessageCodecTest {
             ChannelMessage.PairingKey(byteArrayOf(0x30, 0x59, 1, 2), ByteArray(16) { 9 }),
             ChannelMessage.PairingConfirm(true),
             ChannelMessage.CodecSupport(h264 = true, opus = false),
+            ChannelMessage.DisplayCommand(true, 1920, 1080, 60, true),
+            ChannelMessage.DisplayVideoChunk(8, 1920, 1080, byteArrayOf(0, 0, 0, 1, 0x65)),
+            ChannelMessage.TouchInput(1, 5_000, 10_000),
             ChannelMessage.EncodedVideoFrame(4, true, 270, 1280, 720, byteArrayOf(0, 0, 0, 1, 0x67)),
             ChannelMessage.EncodedAudioChunk(AudioStreamKind.MICROPHONE, 2, 48_000, 1, byteArrayOf(-4, -1, -2)),
             ChannelMessage.Sealed(byteArrayOf(1, 2, 3, 4, 5))
@@ -111,6 +114,12 @@ class ChannelMessageCodecTest {
             assertFailsWith<ChannelProtocolException> {
                 ChannelMessageCodec.decode(byteArrayOf(0x32, 0, 0, 0, 1, 1, 0, 45, 0, 2, 0, 3, 0, 0, 0, 0))
             }.kind
+        )
+        assertContentEquals(byteArrayOf(0x70, 2, 0, 1, 0, 2), ChannelMessageCodec.encode(ChannelMessage.TouchInput(2, 1, 2)))
+        assertContentEquals(byteArrayOf(0x34, 1, 0, 2, 0, 3, 60, 0), ChannelMessageCodec.encode(ChannelMessage.DisplayCommand(true, 2, 3, 60, false)))
+        assertEquals(
+            ProtocolErrorKind.INVALID_ENUM_VALUE,
+            assertFailsWith<ChannelProtocolException> { ChannelMessageCodec.decode(byteArrayOf(0x70, 0, 0x27, 0x11, 0, 0)) }.kind
         )
         assertEquals(2, ChannelMessageCodec.PROTOCOL_VERSION)
     }

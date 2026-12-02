@@ -103,6 +103,24 @@ pub enum ChannelMessage {
         h264: bool,
         opus: bool,
     },
+    DisplayCommand {
+        enabled: bool,
+        width: u16,
+        height: u16,
+        fps: u8,
+        touch_return: bool,
+    },
+    DisplayVideoChunk {
+        sequence: u32,
+        width: u16,
+        height: u16,
+        data: Vec<u8>,
+    },
+    TouchInput {
+        action: u8,
+        x_ten_thousandths: u16,
+        y_ten_thousandths: u16,
+    },
     EncodedVideoFrame {
         sequence: u32,
         key_frame: bool,
@@ -145,6 +163,9 @@ mod tag {
     pub const CAMERA_MIC_COMMAND: u8 = 0x30;
     pub const VIDEO_FRAME: u8 = 0x31;
     pub const ENCODED_VIDEO_FRAME: u8 = 0x32;
+    pub const DISPLAY_VIDEO_CHUNK: u8 = 0x33;
+    pub const DISPLAY_COMMAND: u8 = 0x34;
+    pub const TOUCH_INPUT: u8 = 0x70;
     pub const MUSIC_MODE_COMMAND: u8 = 0x40;
     pub const AUDIO_PCM_CHUNK: u8 = 0x41;
     pub const ENCODED_AUDIO_CHUNK: u8 = 0x42;
@@ -170,6 +191,9 @@ impl ChannelMessage {
             | Self::VideoFrame { .. }
             | Self::EncodedVideoFrame { .. } => ServiceChannel::WebcamMicStream,
             Self::MusicModeCommand { .. } => ServiceChannel::MusicModeAudio,
+            Self::DisplayCommand { .. }
+            | Self::DisplayVideoChunk { .. }
+            | Self::TouchInput { .. } => ServiceChannel::SecondaryDisplayVideo,
             Self::AudioPcmChunk { stream, .. } | Self::EncodedAudioChunk { stream, .. } => {
                 match stream {
                     AudioStreamKind::MusicMode => ServiceChannel::MusicModeAudio,
@@ -301,6 +325,43 @@ impl ChannelMessage {
             Self::PairingConfirm { confirmed } => {
                 out.push(tag::PAIRING_CONFIRM);
                 out.push(u8::from(*confirmed));
+            }
+            Self::DisplayCommand {
+                enabled,
+                width,
+                height,
+                fps,
+                touch_return,
+            } => {
+                out.push(tag::DISPLAY_COMMAND);
+                out.push(u8::from(*enabled));
+                out.extend_from_slice(&width.to_be_bytes());
+                out.extend_from_slice(&height.to_be_bytes());
+                out.push(*fps);
+                out.push(u8::from(*touch_return));
+            }
+            Self::DisplayVideoChunk {
+                sequence,
+                width,
+                height,
+                data,
+            } => {
+                out.reserve(data.len() + 16);
+                out.push(tag::DISPLAY_VIDEO_CHUNK);
+                out.extend_from_slice(&sequence.to_be_bytes());
+                out.extend_from_slice(&width.to_be_bytes());
+                out.extend_from_slice(&height.to_be_bytes());
+                write_blob(&mut out, data)?;
+            }
+            Self::TouchInput {
+                action,
+                x_ten_thousandths,
+                y_ten_thousandths,
+            } => {
+                out.push(tag::TOUCH_INPUT);
+                out.push(*action);
+                out.extend_from_slice(&x_ten_thousandths.to_be_bytes());
+                out.extend_from_slice(&y_ten_thousandths.to_be_bytes());
             }
             Self::CodecSupport { h264, opus } => {
                 out.push(tag::CODEC_SUPPORT);
@@ -441,6 +502,35 @@ impl ChannelMessage {
             tag::PAIRING_CONFIRM => Self::PairingConfirm {
                 confirmed: reader.flag()?,
             },
+            tag::DISPLAY_COMMAND => Self::DisplayCommand {
+                enabled: reader.flag()?,
+                width: reader.u16()?,
+                height: reader.u16()?,
+                fps: reader.u8()?,
+                touch_return: reader.flag()?,
+            },
+            tag::DISPLAY_VIDEO_CHUNK => Self::DisplayVideoChunk {
+                sequence: reader.u32()?,
+                width: reader.u16()?,
+                height: reader.u16()?,
+                data: reader.blob()?,
+            },
+            tag::TOUCH_INPUT => {
+                let action = match reader.u8()? {
+                    value @ 0..=2 => value,
+                    _ => return Err(ProtocolError::InvalidEnumValue),
+                };
+                let x = reader.u16()?;
+                let y = reader.u16()?;
+                if x > 10_000 || y > 10_000 {
+                    return Err(ProtocolError::InvalidEnumValue);
+                }
+                Self::TouchInput {
+                    action,
+                    x_ten_thousandths: x,
+                    y_ten_thousandths: y,
+                }
+            }
             tag::CODEC_SUPPORT => Self::CodecSupport {
                 h264: reader.flag()?,
                 opus: reader.flag()?,
@@ -673,6 +763,24 @@ mod tests {
                 h264: true,
                 opus: false,
             },
+            ChannelMessage::DisplayCommand {
+                enabled: true,
+                width: 1920,
+                height: 1080,
+                fps: 60,
+                touch_return: true,
+            },
+            ChannelMessage::DisplayVideoChunk {
+                sequence: 8,
+                width: 1920,
+                height: 1080,
+                data: vec![0, 0, 0, 1, 0x65],
+            },
+            ChannelMessage::TouchInput {
+                action: 1,
+                x_ten_thousandths: 5_000,
+                y_ten_thousandths: 10_000,
+            },
             ChannelMessage::EncodedVideoFrame {
                 sequence: 4,
                 key_frame: true,
@@ -804,6 +912,32 @@ mod tests {
             .encode()
             .unwrap(),
             vec![0x42, 1, 0, 0, 0, 1, 0, 0, 0xBB, 0x80, 2, 0, 0, 0, 1, 9]
+        );
+        assert_eq!(
+            ChannelMessage::TouchInput {
+                action: 2,
+                x_ten_thousandths: 1,
+                y_ten_thousandths: 2
+            }
+            .encode()
+            .unwrap(),
+            vec![0x70, 2, 0, 1, 0, 2]
+        );
+        assert_eq!(
+            ChannelMessage::DisplayCommand {
+                enabled: true,
+                width: 2,
+                height: 3,
+                fps: 60,
+                touch_return: false
+            }
+            .encode()
+            .unwrap(),
+            vec![0x34, 1, 0, 2, 0, 3, 60, 0]
+        );
+        assert_eq!(
+            ChannelMessage::decode(&[0x70, 0, 0x27, 0x11, 0, 0]),
+            Err(ProtocolError::InvalidEnumValue)
         );
         assert_eq!(
             ChannelMessage::CodecSupport {

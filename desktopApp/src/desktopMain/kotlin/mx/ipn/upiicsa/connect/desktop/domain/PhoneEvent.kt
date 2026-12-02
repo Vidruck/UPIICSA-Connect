@@ -1,6 +1,7 @@
 package mx.ipn.upiicsa.connect.desktop.domain
 
 import mx.ipn.upiicsa.connect.shared.model.PhoneNotificationItem
+import mx.ipn.upiicsa.connect.shared.model.SecondaryDisplayConfig
 
 /**
  * Eventos entrantes producidos por el teléfono Android conectado y recibidos por el escritorio a través del transporte.
@@ -63,11 +64,21 @@ sealed class PhoneEvent {
     data object PhoneConfirmedPairing : PhoneEvent()
 
     /**
+     * El usuario activó o detuvo el monitor secundario desde la tablet.
+     */
+    data class PhoneDisplayChanged(val config: SecondaryDisplayConfig) : PhoneEvent()
+
+    /**
+     * Toque en la tablet sobre la pantalla compartida (coordenadas normalizadas 0..1).
+     */
+    data class TouchInput(val action: Int, val x: Double, val y: Double) : PhoneEvent()
+
+    /**
      * Indica si el evento lleva datos del usuario (notificaciones, portapapeles, audio o video), que por Wi-Fi solo se
      * aceptan tras confirmar el PIN en ambos equipos.
      */
     fun carriesUserData(): Boolean = this is IncomingNotification || this is ClipboardFromPhone || this is MusicPcmBlock ||
-        this is MicrophonePcmBlock || this is CameraFrame || this is CameraH264Frame
+        this is MicrophonePcmBlock || this is CameraFrame || this is CameraH264Frame || this is TouchInput
 
     /**
      * El usuario activó o detuvo Music Mode desde el teléfono.

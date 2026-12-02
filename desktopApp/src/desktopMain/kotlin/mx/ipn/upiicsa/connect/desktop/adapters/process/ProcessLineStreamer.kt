@@ -72,3 +72,62 @@ object ExistingProcessLines {
         }
     }.flowOn(Dispatchers.IO)
 }
+
+/**
+ * Lanza un programa que escribe datos binarios por su salida estándar (por ejemplo `ffmpeg` con H.264) y entrega los
+ * trozos leídos; las pruebas lo sustituyen para no ejecutar nada.
+ */
+fun interface ProcessByteStreamer {
+
+    /**
+     * Trozos de la salida de `command`; cancelar la recolección detiene el programa.
+     */
+    fun bytes(command: List<String>): Flow<ByteArray>
+}
+
+/**
+ * Implementación real basada en [ProcessBuilder].
+ */
+class SystemProcessByteStreamer : ProcessByteStreamer {
+
+    /**
+     * Lee en el grupo de E/S en trozos de 64 KiB; si el programa no existe, el flujo termina sin emitir.
+     */
+    override fun bytes(command: List<String>): Flow<ByteArray> = flow {
+        val process = try {
+            ProcessBuilder(command).redirectError(ProcessBuilder.Redirect.DISCARD).start()
+        } catch (error: IOException) {
+            return@flow
+        }
+        process.outputStream.close()
+        coroutineScope {
+            val watcher = launch {
+                try {
+                    awaitCancellation()
+                } finally {
+                    process.destroy()
+                }
+            }
+            try {
+                val input = process.inputStream
+                val chunk = ByteArray(CHUNK_BYTES)
+                while (true) {
+                    val read = input.read(chunk)
+                    if (read < 0) {
+                        break
+                    }
+                    if (read > 0) {
+                        emit(chunk.copyOf(read))
+                    }
+                }
+            } catch (error: IOException) {
+                process.destroy()
+            }
+            watcher.cancel()
+        }
+    }.flowOn(Dispatchers.IO)
+
+    private companion object {
+        const val CHUNK_BYTES = 64 * 1024
+    }
+}

@@ -191,6 +191,11 @@ interface SessionObservationUseCase {
      * (suspende indefinidamente).
      */
     suspend fun runNotificationActionLoop()
+
+    /**
+     * Transmite la pantalla capturada a la tablet mientras el monitor secundario esté activo (suspende indefinidamente).
+     */
+    suspend fun runDisplayStreamLoop()
 }
 
 /**

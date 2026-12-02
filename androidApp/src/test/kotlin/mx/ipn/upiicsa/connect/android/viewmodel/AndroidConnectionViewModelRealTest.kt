@@ -158,7 +158,7 @@ class AndroidConnectionViewModelRealTest {
                 )
                 fakeSource.emitPosted(posted)
 
-                while (received.size < 3) {
+                while (received.none { it is ChannelMessage.ClipboardText } || received.none { it is ChannelMessage.NotificationPosted }) {
                     delay(20)
                 }
 

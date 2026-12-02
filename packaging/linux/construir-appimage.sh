@@ -7,6 +7,8 @@
 #
 # Requiere haber ejecutado antes: ./gradlew :desktopApp:createDistributable
 # Descarga appimagetool fijado por versión y verificado con SHA-256.
+# Incrusta la información de actualización (gh-releases-zsync) y genera el archivo .zsync junto al .AppImage, de modo
+# que AppImageUpdate o «appimageupdatetool» descarguen solo los bloques que cambiaron entre versiones.
 # =============================================================================
 set -euo pipefail
 
@@ -44,6 +46,11 @@ APPRUN
 chmod +x "$APPDIR/AppRun"
 
 mkdir -p "$OUT_DIR"
+OUT_DIR="$(cd "$OUT_DIR" && pwd)"
 TARGET="$OUT_DIR/UPIICSA-Connect-$VERSION-x86_64.AppImage"
-APPIMAGE_EXTRACT_AND_RUN=1 ARCH=x86_64 "$TOOL" --no-appstream "$APPDIR" "$TARGET"
-echo "AppImage generado: $TARGET"
+UPDATE_INFO="gh-releases-zsync|Vidruck|UPIICSA-Connect|latest|UPIICSA-Connect-*-x86_64.AppImage.zsync"
+(
+    cd "$OUT_DIR"
+    APPIMAGE_EXTRACT_AND_RUN=1 ARCH=x86_64 "$TOOL" --no-appstream -u "$UPDATE_INFO" "$APPDIR" "$TARGET"
+)
+echo "AppImage generado: $TARGET (con información de actualización delta y archivo .zsync)"

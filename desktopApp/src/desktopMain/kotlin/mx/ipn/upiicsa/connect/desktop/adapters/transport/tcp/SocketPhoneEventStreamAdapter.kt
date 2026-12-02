@@ -13,6 +13,7 @@ import mx.ipn.upiicsa.connect.shared.link.DesktopPairing
 import mx.ipn.upiicsa.connect.shared.link.UpiicsaLinkDefaults
 import mx.ipn.upiicsa.connect.shared.model.PhoneNotificationItem
 import mx.ipn.upiicsa.connect.shared.model.RemoteDeviceDescriptor
+import mx.ipn.upiicsa.connect.shared.model.SecondaryDisplayConfig
 import mx.ipn.upiicsa.connect.shared.model.TransportType
 import mx.ipn.upiicsa.connect.shared.protocol.AudioStreamKind
 import mx.ipn.upiicsa.connect.shared.protocol.ChannelMessage
@@ -150,6 +151,10 @@ class SocketPhoneEventStreamAdapter(
         is ChannelMessage.EncodedVideoFrame ->
             PhoneEvent.CameraH264Frame(message.sequence, message.data, message.keyFrame, message.rotationDegrees)
         is ChannelMessage.MusicModeCommand -> PhoneEvent.PhoneMusicModeChanged(message.enabled)
+        is ChannelMessage.DisplayCommand -> PhoneEvent.PhoneDisplayChanged(
+            SecondaryDisplayConfig(message.enabled, message.width, message.height, message.fps, message.touchReturn)
+        )
+        is ChannelMessage.TouchInput -> PhoneEvent.TouchInput(message.action, message.xTenThousandths / 10_000.0, message.yTenThousandths / 10_000.0)
         is ChannelMessage.CameraMicCommand ->
             PhoneEvent.PhoneCameraMicChanged(message.cameraEnabled, message.microphoneEnabled, message.useBackCamera)
         else -> null

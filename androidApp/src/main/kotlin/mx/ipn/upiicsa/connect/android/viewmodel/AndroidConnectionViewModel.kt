@@ -3,6 +3,7 @@ package mx.ipn.upiicsa.connect.android.viewmodel
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import android.view.Surface
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -30,6 +31,7 @@ import mx.ipn.upiicsa.connect.android.model.DesktopLinkEvent
 import mx.ipn.upiicsa.connect.android.model.LanDesktop
 import mx.ipn.upiicsa.connect.android.model.media.AndroidAudioCapture
 import mx.ipn.upiicsa.connect.android.model.media.AndroidCameraCapture
+import mx.ipn.upiicsa.connect.android.model.media.AndroidDisplayDecoder
 import mx.ipn.upiicsa.connect.android.model.media.AndroidH264CameraCapture
 import mx.ipn.upiicsa.connect.android.model.media.RealMediaStreamer
 import mx.ipn.upiicsa.connect.android.model.nativecore.AndroidNativeCoreLoader
@@ -52,6 +54,7 @@ import mx.ipn.upiicsa.connect.shared.model.LinkTelemetry
 import mx.ipn.upiicsa.connect.shared.model.NotificationResolutionAction
 import mx.ipn.upiicsa.connect.shared.model.PhoneNotificationItem
 import mx.ipn.upiicsa.connect.shared.model.RemoteDeviceDescriptor
+import mx.ipn.upiicsa.connect.shared.model.SecondaryDisplayConfig
 import mx.ipn.upiicsa.connect.shared.model.ThemePreference
 import mx.ipn.upiicsa.connect.shared.model.TransportType
 import mx.ipn.upiicsa.connect.shared.protocol.ChannelMessage
@@ -101,6 +104,7 @@ data class AndroidConnectionUiState(
     val permissionStatus: Map<AppPermission, PermissionStatus> = emptyMap(),
     val pendingPermissionRequest: PermissionRequest? = null,
     val pendingProjectionRequest: Boolean = false,
+    val displayFullscreen: Boolean = false,
     val statusMessage: String = "Listo para enlazar con ordenador Windows o GNU/Linux"
 ) {
     /**
@@ -137,6 +141,7 @@ class AndroidConnectionViewModel(
     private val linkForeground: LinkForegroundController? = null,
     private val realMedia: RealMediaStreamer? = null,
     private val lanDiscovery: AndroidLanDiscoveryRepository? = null,
+    private val displayDecoder: AndroidDisplayDecoder? = null,
     private val clock: () -> Long = System::currentTimeMillis
 ) : ViewModel() {
 
@@ -166,6 +171,7 @@ class AndroidConnectionViewModel(
      * Retira la notificación de estado cuando la Activity termina definitivamente (el enlace se cierra con el ámbito).
      */
     override fun onCleared() {
+        displayDecoder?.release()
         linkForeground?.stop()
         socketLinkRepository.disconnect()
         super.onCleared()
@@ -436,6 +442,7 @@ class AndroidConnectionViewModel(
                     microphoneLevel = 0f,
                     linkTelemetry = LinkTelemetry(),
                     featureToggles = LinkFeatureToggles(),
+                    displayFullscreen = false,
                     statusMessage = "Desconectado del ordenador"
                 ).withLog(ActivityCategory.CONNECTION, "Sesión finalizada")
             }
@@ -751,6 +758,16 @@ class AndroidConnectionViewModel(
      * Activa o desactiva el modo Monitor Secundario para utilizar este dispositivo Android como pantalla extendida.
      */
     fun toggleSecondaryDisplay(enabled: Boolean) {
+        if (displayDecoder != null && _uiState.value.useRealLink && socketLinkRepository.isConnected && _uiState.value.userDataAllowed) {
+            val config = _uiState.value.featureToggles.secondaryDisplay.copy(enabled = enabled)
+            viewModelScope.launch {
+                socketLinkRepository.sendMedia(
+                    ChannelMessage.DisplayCommand(enabled, config.widthPx, config.heightPx, config.targetFps, config.touchInputReturnEnabled)
+                )
+            }
+            applyRealDisplay(config, if (enabled) "Mostrando la pantalla del ordenador" else "Monitor secundario desactivado")
+            return
+        }
         viewModelScope.launch {
             val updatedConfig = mediaStreamRepository.configureSecondaryDisplayReceiver(
                 _uiState.value.featureToggles.secondaryDisplay.copy(enabled = enabled)
@@ -762,6 +779,40 @@ class AndroidConnectionViewModel(
                 ).withLog(ActivityCategory.DISPLAY, if (enabled) "Receptor de pantalla activo" else "Receptor de pantalla detenido")
             }
             refreshFrameClock()
+        }
+    }
+
+    /**
+     * Actualiza el estado del monitor real: con `enabled` la vista cambia a pantalla completa.
+     */
+    private fun applyRealDisplay(config: SecondaryDisplayConfig, message: String) {
+        _uiState.update { state ->
+            state.copy(
+                featureToggles = state.featureToggles.copy(secondaryDisplay = config),
+                displayFullscreen = config.enabled,
+                statusMessage = message
+            ).withLog(ActivityCategory.DISPLAY, message)
+        }
+    }
+
+    /**
+     * Conecta o desconecta la superficie de la vista a pantalla completa con el decodificador.
+     */
+    fun onDisplaySurface(surface: Surface?) {
+        if (surface == null) displayDecoder?.detach() else displayDecoder?.attach(surface)
+    }
+
+    /**
+     * Envía un toque normalizado (0..1) al ordenador; `action`: 0 presionar, 1 mover, 2 soltar.
+     */
+    fun sendTouch(action: Int, x: Float, y: Float) {
+        if (!_uiState.value.featureToggles.secondaryDisplay.touchInputReturnEnabled) {
+            return
+        }
+        viewModelScope.launch {
+            socketLinkRepository.sendMedia(
+                ChannelMessage.TouchInput(action, (x.coerceIn(0f, 1f) * 10_000).toInt(), (y.coerceIn(0f, 1f) * 10_000).toInt())
+            )
         }
     }
 
@@ -936,6 +987,13 @@ class AndroidConnectionViewModel(
                     state.copy(notifications = updated).withLog(ActivityCategory.NOTIFICATION, "Resolución recibida desde la PC")
                 }
             }
+            is DesktopLinkEvent.DisplayChunk -> displayDecoder?.feed(event.nal, event.width, event.height)
+            is DesktopLinkEvent.DisplayRequested -> if (_uiState.value.userDataAllowed) {
+                applyRealDisplay(
+                    event.config,
+                    if (event.config.enabled) "El ordenador compartió su pantalla" else "El ordenador detuvo el monitor secundario"
+                )
+            }
             DesktopLinkEvent.DesktopConfirmed -> _uiState.update { state ->
                 state.copy(pairingConfirmedByDesktop = true, statusMessage = if (state.pairingConfirmedHere) "PIN confirmado en ambos equipos" else "El ordenador confirmó el PIN: confírmalo aquí")
                     .withLog(ActivityCategory.CONNECTION, "PIN confirmado en el ordenador")
@@ -980,6 +1038,7 @@ class AndroidConnectionViewModel(
                         pairingConfirmedByDesktop = false,
                         linkTelemetry = LinkTelemetry(),
                         featureToggles = LinkFeatureToggles(),
+                        displayFullscreen = false,
                         musicModePeakLevel = 0f,
                         microphoneLevel = 0f,
                         statusMessage = event.reason
@@ -1057,7 +1116,8 @@ class AndroidConnectionViewModel(
                 permissionChecker = context?.let { AndroidPermissionRepository(it) } ?: PermissionChecker { true },
                 linkForeground = context?.let { AndroidLinkForegroundRepository(it) },
                 realMedia = context?.let { RealMediaStreamer(socketLink, AndroidAudioCapture(), AndroidCameraCapture(it), AndroidH264CameraCapture(it)) },
-                lanDiscovery = context?.let { AndroidLanDiscoveryRepository(it) }
+                lanDiscovery = context?.let { AndroidLanDiscoveryRepository(it) },
+                displayDecoder = context?.let { AndroidDisplayDecoder() }
             )
         }
 

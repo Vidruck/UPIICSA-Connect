@@ -128,6 +128,17 @@ interface OsVirtualDisplayOutboundPort {
      * Captura un cuadro codificado del escritorio virtual para enviarlo a Android.
      */
     suspend fun captureCurrentFrame(): ByteArray
+
+    /**
+     * Flujo de unidades NAL H.264 de la pantalla compartida mientras el monitor está activo (vacío si no hay captura real).
+     */
+    fun encodedStream(config: SecondaryDisplayConfig): Flow<ByteArray> = emptyFlow()
+
+    /**
+     * Mueve o pulsa el puntero en la posición normalizada (`x`, `y` entre 0 y 1) de la pantalla compartida;
+     * `action`: 0 presionar, 1 mover, 2 soltar.
+     */
+    suspend fun injectPointer(action: Int, x: Double, y: Double) = Unit
 }
 
 /**

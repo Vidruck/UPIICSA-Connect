@@ -65,6 +65,14 @@ fun AndroidConnectionPanelScreen(viewModel: AndroidConnectionViewModel) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
     UpiicsaConnectTheme(themePreference = uiState.themePreference) {
+        if (uiState.displayFullscreen) {
+            SecondaryDisplayFullscreen(
+                onSurface = viewModel::onDisplaySurface,
+                onTouch = viewModel::sendTouch,
+                onExit = { viewModel.toggleSecondaryDisplay(false) }
+            )
+            return@UpiicsaConnectTheme
+        }
         Scaffold(
             containerColor = MaterialTheme.colorScheme.background,
             topBar = {
