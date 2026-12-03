@@ -37,7 +37,7 @@ flowchart TB
             L2["LinuxClipboardAdapter (wl-clipboard/xclip/xsel/AWT)"]
             L3["LinuxVirtualDisplayAdapter (espejo x11grab + xdotool)"]
             L4["LinuxV4l2CameraMicAdapter (v4l2loopback)"]
-            L5["LinuxPipeWireAudioSinkAdapter (Java Sound: ALSA/PipeWire)"]
+            L5["LinuxPipeWireAudioSinkAdapter (pacat → PipeWire/PulseAudio; Java Sound de respaldo)"]
         end
 
         subgraph AdaptadoresWindows["Adaptadores Windows (5 Clases Independientes)"]
@@ -110,7 +110,7 @@ Cada capacidad del sistema operativo define un **Puerto de Salida (`Outbound Por
 | `OsClipboardOutboundPort` | `LinuxClipboardAdapter` (`wl-clipboard`, `xclip`, `xsel` o AWT) | `WindowsWin32ClipboardAdapter` (`Win32ClipboardApi`: `user32.dll`/`kernel32.dll` vía JNA) | Leer y escribir texto en el portapapeles del sistema operativo anfitrión. |
 | `OsVirtualDisplayOutboundPort` | `LinuxVirtualDisplayAdapter` (`ffmpeg -f x11grab` + `xdotool`) | `WindowsIddCxDisplayAdapter` (`ffmpeg -f gdigrab` + `user32.dll`) | Capturar la pantalla en H.264 (`encodedStream`, unidades NAL) para la tablet e inyectar el retorno táctil (`injectPointer`). Espejo; la pantalla extendida real (EVDI/IddCx) queda pendiente. |
 | `OsVirtualCameraMicOutboundPort` | `LinuxV4l2CameraMicAdapter` (`ffmpeg` → `v4l2loopback`; `pactl` + `pacat` → micrófono virtual) | `WindowsDirectShowCameraMicAdapter` (simulado) | Inyectar video y audio provenientes de la cámara/micrófono del móvil en dispositivos virtuales. |
-| `OsAudioSinkOutboundPort` | `LinuxPipeWireAudioSinkAdapter` (prefiere el dispositivo ALSA `default` que enruta por PipeWire) | `WindowsWasapiAudioSinkAdapter` (dispositivo predeterminado) | Reproducir en la tarjeta de sonido del PC el flujo de audio de *Music Mode*. |
+| `OsAudioSinkOutboundPort` | `LinuxPipeWireAudioSinkAdapter` (`pacat` hacia PipeWire/PulseAudio; Java Sound/ALSA como respaldo — IA-016, B-02) | `WindowsWasapiAudioSinkAdapter` (dispositivo predeterminado) | Reproducir en la tarjeta de sonido del PC el flujo de audio de *Music Mode*. |
 | `DeviceTransportOutboundPort` | `MultiChannelTransportAdapter` (simulado) / `TcpLinkTransportAdapter` (real: USB y Wi-Fi) | `MultiChannelTransportAdapter` (simulado) / `TcpLinkTransportAdapter` (real: USB y Wi-Fi) | Negociar el enlace priorizando **Cable USB (1ª opción)**, ofrecer el teléfono por Wi-Fi como alternativa (`fallbackFor`) y serializar cada carga útil como `UpiicsaFrame`. |
 | `PhoneEventStreamOutboundPort` | `DummyPhoneEventStreamAdapter` (simulado) / `SocketPhoneEventStreamAdapter` (real) | `DummyPhoneEventStreamAdapter` (simulado) / `SocketPhoneEventStreamAdapter` (real) | Entregar como `Flow` los eventos del teléfono (notificaciones, portapapeles, PCM, micrófono, cámara, vsync y latidos). |
 

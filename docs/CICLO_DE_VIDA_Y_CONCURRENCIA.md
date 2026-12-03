@@ -41,6 +41,8 @@ stateDiagram-v2
 | `onResume` | `viewModel.refreshSystemAccess()`: (1) vuelve a consultar si el usuario concedió el acceso a notificaciones en los ajustes del sistema y, si es nuevo, recarga las notificaciones activas y reinicia los flujos; (2) relee el **portapapeles** del sistema y lo envía al ordenador si cambió (Android 10+ solo permite leerlo con la app en primer plano). | `MainActivity.kt`, `AndroidConnectionViewModel.kt` |
 | `onPause` / `onStop` | Sin código propio. La UI deja de recolectar el estado automáticamente gracias a `collectAsStateWithLifecycle` (se detiene por debajo de `STARTED`), lo que ahorra trabajo de dibujo y batería. El ViewModel y el enlace siguen activos. | `AndroidConnectionPanelScreen.kt` |
 | `onDestroy` (rotación) | Compose se descarta y se vuelve a crear; el ViewModel continúa. | — |
+| «Atrás» con enlace activo *(IA-016, B-01)* | `OnBackPressedCallback` llama a `moveTaskToBack(true)`: la Activity pasa a segundo plano y el enlace sigue en el servicio en primer plano. Sin enlace, «Atrás» termina la app como siempre. | `MainActivity.kt` |
+| Giro de pantalla | La Activity declara `configChanges` (orientación y tamaño): no se recrea y Compose se adapta; así el monitor secundario puede forzar horizontal sin reiniciar la superficie. | `AndroidManifest.xml` |
 | `onDestroy` (salida definitiva) | Android llama a `ViewModel.onCleared()`: se detiene el servicio en primer plano, se cierra el socket y `viewModelScope` se cancela (lo que también cancela la recolección de `incoming()`). | `AndroidConnectionViewModel.kt`, `FrameSocketChannel.kt` |
 
 ### Ciclo de vida del ViewModel y de sus flujos
@@ -108,6 +110,7 @@ Regla general: **el hilo principal solo dibuja y actualiza estado**. Toda E/S (s
 - `JavaSoundPcmWriter` reproduce audio en **un hilo propio** con **cola acotada** que descarta bloques atrasados para no frenar el enlace.
 - La cámara y el micrófono virtuales de GNU/Linux escriben en `ffmpeg`/`pacat` mediante `SystemProcessPipeLauncher`: **un hilo escritor por proceso** con cola acotada de 8 bloques que descarta lo atrasado, de modo que un proceso lento nunca bloquea el flujo de eventos del teléfono *(IA-014)*.
 - *(IA-015)* El monitor secundario lee la salida de `ffmpeg` con `SystemProcessByteStreamer` en E/S y separa unidades NAL con `AnnexBSplitter`; el bucle `runDisplayStreamLoop` usa `flatMapLatest` para iniciar o cancelar la captura según el estado. Los toasts de Windows usan un `InteractiveProcess` residente cuya salida se lee con `ExistingProcessLines`. JmDNS crea sus propios hilos; al cerrar la ventana el proceso termina con `exitProcess` y un gancho de apagado retira el anuncio.
+- *(IA-016)* `ProcessTermination.stop` detiene los procesos de larga duración cerrando primero su salida (EPIPE), luego SIGTERM y, tras 1 s, SIGKILL; evita procesos `ffmpeg` huérfanos (B-15).
 - La vigilancia del portapapeles corre cada 1 s en una corrutina; los procesos externos (`adb`, `gdbus`, `wl-copy`, PowerShell) se ejecutan con `ProcessRunner`, sin shell y con tiempo límite.
 - `Dispatchers.Main` del escritorio lo provee `kotlinx-coroutines-swing` (hilo de eventos de AWT).
 

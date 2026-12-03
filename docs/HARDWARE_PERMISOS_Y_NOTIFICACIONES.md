@@ -9,7 +9,7 @@ Cubre los sensores y componentes de hardware utilizados, el manejo de permisos e
 | Componente | Uso en UPIICSA-Connect | API Android | Estado |
 | :--- | :--- | :--- | :--- |
 | **Puerto USB** (depuración ADB) | Medio prioritario del enlace: túnel `adb reverse tcp:47800` hacia el ordenador. | Socket TCP a `127.0.0.1` (el túnel lo crea la PC) | Implementado (sin probar en dispositivo). |
-| **Red Wi-Fi** | Medio de respaldo (prioridad 2) y reconexión al perder el cable. | `NsdManager` (DNS-SD `_upiicsa._tcp`) y socket TCP | Implementado (IA-015): descubrimiento sin IP, canal cifrado y PIN confirmado en ambos equipos. Sin probar en dispositivo. |
+| **Red Wi-Fi** | Medio de respaldo (prioridad 2) y reconexión al perder el cable. | `NsdManager` (DNS-SD `_upiicsa._tcp`), IP manual y socket TCP | Implementado (IA-015) y **probado** (IA-016) con IP manual entre subredes; el DNS-SD requiere que el multicast llegue. |
 | **Bluetooth** | Respaldo RFCOMM/L2CAP para control y notificaciones sin Wi-Fi. | `BluetoothSocket` | Planeado (v0.4.0). |
 | **Cámara** (frontal / trasera) | Webcam virtual del ordenador para videollamadas. | Camera2 → `MediaCodec` H.264 1280×720/30 fps por hardware (IA-015); respaldo `ImageReader` YUV → JPEG 640×480 | Implementado con el enlace real (IA-014); sin probar en dispositivo. Llega a `/dev/videoN` (`v4l2loopback`) en GNU/Linux. |
 | **Micrófono** | Entrada de audio virtual del ordenador. | `AudioRecord` (PCM 16 bits, 48 kHz, mono, bloques de 20 ms) | Implementado con el enlace real (IA-014); sin probar en dispositivo. Llega a la fuente «Microfono-UPIICSA-Connect» en GNU/Linux. |

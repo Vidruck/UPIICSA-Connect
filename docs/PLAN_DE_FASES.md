@@ -2,7 +2,7 @@
 
 Este documento controla el avance real del proyecto **UPIICSA-Connect**, detalla los entregables de cada fase y establece el porcentaje verificado de cumplimiento. Toda modificación al código fuente o a los contratos debe reflejarse aquí conforme a [`CONTRIBUTING.md`](../CONTRIBUTING.md).
 
-> **Última actualización:** 2026-12-02 — intervenciones **IA-014** e **IA-015** (documentación por tema; código completo de todo lo viable sin hardware: Wi-Fi cifrado, códecs, monitor por espejo y empaquetado; ver [`docs/README.md`](README.md) y [`BITACORA_IA.md`](BITACORA_IA.md)). Primera liberación: **`v0.1.0-alpha`** (ver [`CHANGELOG.md`](../CHANGELOG.md)).
+> **Última actualización:** 2026-12-03 — intervención **IA-016** (primera campaña con teléfono físico: 34 casos, 17 bugs corregidos; ver [`PRUEBAS_DISPOSITIVO.md`](PRUEBAS_DISPOSITIVO.md) y [`BUGS.md`](BUGS.md)). Antes: IA-014 e **IA-015** (documentación por tema; código completo de todo lo viable sin hardware: Wi-Fi cifrado, códecs, monitor por espejo y empaquetado; ver [`docs/README.md`](README.md) y [`BITACORA_IA.md`](BITACORA_IA.md)). Primera liberación: **`v0.1.0-alpha`** (ver [`CHANGELOG.md`](../CHANGELOG.md)).
 
 ---
 
@@ -12,12 +12,12 @@ Este documento controla el avance real del proyecto **UPIICSA-Connect**, detalla
 | :--- | :--- | :--- | :---: |
 | **Fase 1** | Cimientos, Gobernanza, Arquitectura Base, Tema UPIICSA y Contratos | **Completada** | **100%** |
 | **Fase 2** | Core Nativo Rust (Transporte Priorizado, Framing CRC32, Protocolo y DSP *Music Mode*) | **Completada (Core 0.3.0 con JNA/JNI; protocolo v2 completo; H.264 por hardware en Android y Opus con `MediaCodec`/`libopus`)** | **100%** |
-| **Fase 3** | Conectividad Real USB (AOAv2/ADB) y Fallback Inalámbrico (Wi-Fi/Bluetooth) | **En Progreso (USB con `adb reverse` y Wi-Fi LAN con DNS-SD, canal cifrado AES-256-GCM tras ECDH + SAS, confirmación del PIN y reconexión automática por Wi-Fi; pendientes por hardware: Bluetooth, AOAv2, prueba con teléfono e identidad en Keystore)** | **88%** |
+| **Fase 3** | Conectividad Real USB (AOAv2/ADB) y Fallback Inalámbrico (Wi-Fi/Bluetooth) | **En Progreso (USB con `adb reverse` y Wi-Fi LAN con DNS-SD o IP manual, canal cifrado AES-256-GCM tras ECDH + SAS, confirmación del PIN y reconexión automática; **probado con teléfono físico**; pendientes por hardware: Bluetooth, AOAv2 e identidad en Keystore)** | **94%** |
 | **Fase 4** | Resolución de Notificaciones y Portapapeles Bidireccional | **Código completo (portapapeles y notificaciones reales en GNU/Linux, Windows y Android; botones de resolución en D-Bus y en los toasts de Windows; validación en dispositivo pendiente en la lista de verificación)** | **100%** |
 | **Fase 5** | Music Mode y Cámara/Micrófono Virtual para Videollamadas | **En Progreso (captura real en Android con H.264, Opus y corrección de giro; cámara y micrófono virtuales en GNU/Linux; pendiente por controladores: dispositivos virtuales en Windows)** | **90%** |
 | **Fase 6** | Monitor Secundario (Tablet/Android), Pruebas Integrales E2E y Empaquetado | **En Progreso (monitor por espejo con H.264 y retorno táctil en X11 y Windows; APK con R8; AppImage con actualización delta; revisión de seguridad y script E2E; pendientes por controladores/certificados/hardware: pantalla extendida EVDI/IddCx, Wayland, firma del `.msi` y E2E ejecutadas)** | **80%** |
 
-**Avance Global (promedio simple de las 6 fases):** **93%** (antes 78%). El 7% restante corresponde solo a entregables que requieren hardware, controladores o certificados (ver «Pendiente por hardware, controladores o certificados»).
+**Avance Global (promedio simple de las 6 fases):** **94%** (antes 93%; IA-016 cerró la prueba con teléfono físico de la Fase 3). El 7% restante corresponde solo a entregables que requieren hardware, controladores o certificados (ver «Pendiente por hardware, controladores o certificados»).
 
 ---
 
@@ -51,7 +51,7 @@ Este documento controla el avance real del proyecto **UPIICSA-Connect**, detalla
 - [x] *(IA-007)* El binario del core se empaqueta en los instaladores de escritorio (`appResources`) y `NativeCoreLoader` lo localiza en `compose.application.resources.dir`.
 - [x] *(IA-015)* Compresión H.264 por hardware (`MediaCodec` AVC desde Camera2, SPS/PPS en cada cuadro clave) y Opus (`MediaCodec` en Android 10+, `libopus` vía JNA en escritorio) negociados con `CodecSupport`; PCM y JPEG como respaldo. *(Redefinido: el códec vive en las plataformas, no embebido en el core, para conservar el core sin dependencias.)*
 
-### Fase 3: Conectividad Real USB y Wi-Fi / Bluetooth — **88% Completada**
+### Fase 3: Conectividad Real USB y Wi-Fi / Bluetooth — **94% Completada**
 - [x] Contrato `DeviceTransportOutboundPort` y adaptador `MultiChannelTransportAdapter` con fallback automático.
 - [x] Contrato de emparejamiento bidireccional (`DESKTOP_TO_MOBILE` y `MOBILE_TO_DESKTOP`) en modelos compartidos y UIs de control.
 - [x] *(IA-006)* `FrameStreamDecoder` (Rust): reensamblado de tramas desde lecturas parciales con resincronización ante basura o corrupción.
@@ -62,7 +62,7 @@ Este documento controla el avance real del proyecto **UPIICSA-Connect**, detalla
 - [x] *(IA-008)* Canal compartido `FrameSocketChannel` (conjunto `jvmCommonMain`, mismo código en escritorio y Android) y `FrameReassembler` (paridad Kotlin de `FrameStreamDecoder` con los mismos casos de prueba).
 - [x] *(IA-008)* Prueba E2E en bucle local JVM (`TcpLinkLoopbackTest`): saludo + PIN, latidos con latencia, notificación entrante, respuesta, portapapeles en ambos sentidos y cierre; pruebas JVM del repositorio Android sin emulador.
 - [x] *(IA-010)* Interruptor «Enlace real por cable USB» en Ajustes del escritorio, guardado en la configuración del usuario (la variable `UPIICSA_ENLACE` sigue teniendo prioridad).
-- [ ] Prueba manual con teléfono físico por USB (requiere dispositivo; no ejecutada).
+- [x] *(IA-016)* Prueba manual con teléfono físico (Samsung A30, Android 11) por `adb reverse` sobre ADB inalámbrico y por Wi-Fi con IP manual entre subredes; conexión manual por IP agregada porque el multicast no cruza firewalls (B-06).
 - [ ] `USB Accessory (AOAv2)` en Android como alternativa a ADB.
 - [x] *(IA-014)* Emparejamiento criptográfico por comparación numérica: claves ECDH P-256 efímeras por sesión, **compromiso** SHA-256 del teléfono antes de conocer la clave del ordenador y código SAS de 6 dígitos con HMAC-SHA256 del secreto y la transcripción (`PairingHandshake`, mensajes `0x51`/`0x52` en Rust y Kotlin). El PIN CRC32 queda como provisional y se reemplaza al verificar; una clave que no coincide con su compromiso cierra el enlace. Pruebas: intercambio honesto, intermediario con claves propias (códigos distintos), clave cambiada (rechazo) y E2E en bucle local.
 - [x] *(IA-015)* Wi-Fi LAN: escucha opcional del escritorio en `0.0.0.0:47801` (interruptor en Ajustes, apagado por omisión), anuncio DNS-SD `_upiicsa._tcp` con JmDNS y descubrimiento en Android con `NsdManager`.
@@ -164,16 +164,16 @@ Los 24 temas de documentación solicitados por el líder del proyecto (2026-12-0
 
 Pendiente para la sesión con teléfono conectado (no se usa emulador):
 
-- [ ] Instalar el APK debug (`adb install -r`) y abrir la app sin fallas (`adb logcat`).
-- [ ] Enlace real por USB: `adb reverse`, **Conectar** en ambos equipos, PIN **verificado (ECDH)** igual en ambos, latidos y desconexión.
-- [ ] Acceso a notificaciones: caso denegado (tarjeta y botón) y concedido (espejo, respuesta en línea, marcar leída, descartar desde la PC).
-- [ ] Portapapeles en ambos sentidos, relectura al volver a primer plano y botón «Enviar portapapeles del teléfono».
-- [ ] Permisos: conceder, negar una vez, negar permanentemente (tarjeta y «Abrir ajustes de la app») para cámara/micrófono y notificaciones (Android 13+).
-- [ ] Notificación de estado: aparece al conectar, muestra el PIN, «Desconectar» cierra el enlace y el enlace sobrevive con la app en segundo plano.
-- [ ] Music Mode real: consentimiento «Iniciar grabación», audio de una app de música audible en la PC; cámara frontal/trasera visible en `/dev/videoN` (OBS, Meet) y micrófono «Microfono-UPIICSA-Connect» en GNU/Linux (`sudo modprobe v4l2loopback`, `ffmpeg`, `pactl`, `pacat`).
-- [ ] Wi-Fi: permitir el Wi-Fi en Ajustes del escritorio, ver el ordenador en la lista del teléfono, confirmar el PIN en ambos y comprobar que los datos solo fluyen después; desconectar el cable con el Wi-Fi permitido y verificar la reconexión automática.
+- [x] *(IA-016 ✓)*  Instalar el APK debug (`adb install -r`) y abrir la app sin fallas (`adb logcat`).
+- [x] *(IA-016 ✓, por ADB inalámbrico)*  Enlace real por USB: `adb reverse`, **Conectar** en ambos equipos, PIN **verificado (ECDH)** igual en ambos, latidos y desconexión.
+- [x] *(IA-016 ✓ salvo respuesta en línea: sin app con `RemoteInput`)*  Acceso a notificaciones: caso denegado (tarjeta y botón) y concedido (espejo, respuesta en línea, marcar leída, descartar desde la PC).
+- [x] *(IA-016 ✓)*  Portapapeles en ambos sentidos, relectura al volver a primer plano y botón «Enviar portapapeles del teléfono».
+- [x] *(IA-016 ✓ cámara/micrófono; notificaciones de Android 13+ no aplica en Android 11)*  Permisos: conceder, negar una vez, negar permanentemente (tarjeta y «Abrir ajustes de la app») para cámara/micrófono y notificaciones (Android 13+).
+- [x] *(IA-016 ✓)*  Notificación de estado: aparece al conectar, muestra el PIN, «Desconectar» cierra el enlace y el enlace sobrevive con la app en segundo plano.
+- [x] *(IA-016 ✓ audio y micrófono virtual en PipeWire; cámara H.264 en `/dev/videoN` pendiente: sin `v4l2loopback`)* Music Mode real: consentimiento «Iniciar grabación», audio de una app de música audible en la PC; cámara frontal/trasera visible en `/dev/videoN` (OBS, Meet) y micrófono «Microfono-UPIICSA-Connect» en GNU/Linux (`sudo modprobe v4l2loopback`, `ffmpeg`, `pactl`, `pacat`).
+- [x] *(IA-016 ✓ con IP manual; DNS-SD no cruza subredes)*  Wi-Fi: permitir el Wi-Fi en Ajustes del escritorio, ver el ordenador en la lista del teléfono, confirmar el PIN en ambos y comprobar que los datos solo fluyen después; desconectar el cable con el Wi-Fi permitido y verificar la reconexión automática.
 - [ ] Códecs: cámara en H.264 con la imagen derecha en `/dev/videoN`; audio por Wi-Fi en Opus (con `libopus0` en el escritorio).
-- [ ] Monitor secundario: activar en la tablet, ver la pantalla del ordenador a pantalla completa y mover/hacer clic con el dedo (X11 con `ffmpeg` y `xdotool`, o Windows con `ffmpeg`).
+- [x] *(IA-016 ✓ en X11)*  Monitor secundario: activar en la tablet, ver la pantalla del ordenador a pantalla completa y mover/hacer clic con el dedo (X11 con `ffmpeg` y `xdotool`, o Windows con `ffmpeg`).
 - [ ] Windows: botones de los toasts (responder, marcar como leída, descartar).
 - [ ] APK de liberación con R8: instalarlo firmado y repetir la prueba de humo (el puente JNI debe cargar el core).
 - [ ] Accesibilidad con TalkBack y *Accessibility Scanner* en las 5 pestañas.

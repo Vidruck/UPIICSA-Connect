@@ -44,6 +44,7 @@ Plataforma multiplataforma de convergencia y continuidad entre equipos de escrit
 - [`docs/CONTRATOS_DUMMY.md`](docs/CONTRATOS_DUMMY.md) — Inventario explícito de contratos dummy y datos hardcodeados para pruebas.
 - [`docs/STACK_E_INSTALACION_WINDOWS.md`](docs/STACK_E_INSTALACION_WINDOWS.md) — Stack técnico requerido, manual de instalación en Windows 10/11 y prevención de errores.
 - [`docs/BITACORA_IA.md`](docs/BITACORA_IA.md) — Bitácora obligatoria de auditoría para toda intervención de Inteligencia Artificial.
+- [`docs/PRUEBAS_DISPOSITIVO.md`](docs/PRUEBAS_DISPOSITIVO.md) y [`docs/BUGS.md`](docs/BUGS.md) — Pruebas con teléfono físico y registro de bugs.
 - [`CHANGELOG.md`](CHANGELOG.md) — Registro de cambios y notas de cada liberación.
 
 ---
@@ -82,7 +83,7 @@ Por omisión ambas apps usan el teléfono/ordenador simulado. Para probar el enl
 
 El servidor USB escucha únicamente en `127.0.0.1`. Tras el emparejamiento ECDH ambos equipos muestran un PIN **verificado** y el canal se cifra con AES-256-GCM; pulse **El PIN coincide** en los dos.
 
-**Wi-Fi (opcional):** en el escritorio active **Ajustes → Permitir conexión por Wi-Fi** y reinicie. El teléfono encuentra el ordenador en la misma red (DNS-SD) y lo muestra en la pestaña Enlace; por Wi-Fi no circula ningún dato hasta confirmar el PIN en ambos equipos. Si se desconecta el cable con el Wi-Fi permitido, la sesión se reconecta sola por la red.
+**Wi-Fi (opcional):** en el escritorio active **Ajustes → Permitir conexión por Wi-Fi** y reinicie. El teléfono encuentra el ordenador en la misma red (DNS-SD) y lo muestra en la pestaña Enlace; si están en subredes distintas o la red bloquea el multicast, use **Conectar por Wi-Fi con la IP** (puerto TCP 47801) y pulse **Conectar** en el escritorio sobre «Teléfono por Wi-Fi»; por Wi-Fi no circula ningún dato hasta confirmar el PIN en ambos equipos. Si se desconecta el cable con el Wi-Fi permitido, la sesión se reconecta sola por la red.
 
 **Monitor secundario (espejo):** con `ffmpeg` (y `xdotool` en GNU/Linux X11) active **Usar como pantalla extendida** en la tablet: verá la pantalla del ordenador a pantalla completa y podrá mover y hacer clic con el dedo. Para compartir un solo monitor use `UPIICSA_PANTALLA_REGION=1920x1080+1920+0`. En Wayland aún no está disponible.
 
@@ -93,7 +94,7 @@ Con el enlace real, el escritorio usa además el portapapeles y las notificacion
 - **GNU/Linux:** instale `wl-clipboard` (Wayland) o `xclip`/`xsel` (X11) para el portapapeles; sin ellos se usa el de AWT. Las notificaciones requieren `gdbus` (paquete `libglib2.0-bin`) y un demonio de notificaciones (GNOME, KDE, etc.).
 - **Windows:** portapapeles por `user32.dll`; las notificaciones aparecen como toasts de *Windows PowerShell*.
 
-*Music Mode* reproduce el audio en la tarjeta de sonido de la PC en ambos modos; con el enlace real el audio proviene de las apps del teléfono (Android 10+).
+*Music Mode* reproduce el audio en la salida predeterminada de la PC (en GNU/Linux con `pacat`, incluido en PipeWire/PulseAudio); con el enlace real el audio proviene de las apps del teléfono (Android 10+).
 
 **Cámara y micrófono del teléfono en GNU/Linux:** instale `v4l2loopback` (`sudo modprobe v4l2loopback exclusive_caps=1 card_label=UPIICSA`), `ffmpeg` y las utilidades de PulseAudio/PipeWire (`pactl`, `pacat`). La cámara aparece como dispositivo `/dev/videoN` y el micrófono como «Microfono-UPIICSA-Connect». En Windows aún no hay dispositivos virtuales.
 

@@ -31,6 +31,8 @@ Todas las versiones se publican en la sección *Releases* del repositorio. Las v
 - **Monitor secundario por espejo**: la pantalla del ordenador en la tablet a pantalla completa con retorno táctil (X11 y Windows con `ffmpeg`).
 - APK de liberación optimizado con R8 (de 18,5 MB a 3 MB) y `.AppImage` con actualización delta.
 - Revisión de seguridad (`docs/REVISION_SEGURIDAD.md`) y script guiado de prueba con teléfono (`scripts/prueba-e2e-dispositivo.sh`).
+- Conexión por Wi-Fi **con la IP del ordenador** cuando el descubrimiento automático no lo encuentra (otra subred o multicast bloqueado).
+- Informe de pruebas con teléfono físico (`docs/PRUEBAS_DISPOSITIVO.md`) y registro de bugs (`docs/BUGS.md`).
 - Documentación técnica por tema en `docs/` con índice (`docs/README.md`), capturas comentadas, diagramas de navegación, componentes y ER, y auditoría del código generado con IA.
 - Accesibilidad: los interruptores se anuncian con su título y descripción y toda la fila es táctil; el PIN se lee dígito por dígito; los medidores informan su porcentaje; el mensaje de estado de Android se anuncia al cambiar.
 
@@ -38,6 +40,7 @@ Todas las versiones se publican en la sección *Releases* del repositorio. Las v
 - El portapapeles y las notificaciones del sistema solo se usan con el enlace real; con el teléfono simulado siguen en memoria para no sobrescribir el portapapeles del usuario.
 
 ### Corregido
+- *(Pruebas con teléfono físico, ver `docs/BUGS.md`)* «Atrás» ya no cierra el enlace; *Music Mode* suena en GNU/Linux con PipeWire (`pacat`); sin eco del portapapeles; un nuevo «Conectar» cancela la espera anterior sin borrar el túnel USB; el monitor secundario se ve completo, en horizontal y sin deformarse, y `ffmpeg` se detiene al salir; las notificaciones publicadas antes de confirmar el PIN llegan al confirmar; el escritorio muestra la versión de Android del teléfono y el contador de cuadros del monitor; textos y etiquetas corregidos.
 - La pantalla de portapapeles del escritorio ya no afirma que el texto viaja cifrado (el enlace por USB aún no usa TLS).
 
 ---

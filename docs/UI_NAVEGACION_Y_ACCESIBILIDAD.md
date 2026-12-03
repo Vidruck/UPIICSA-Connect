@@ -153,22 +153,20 @@ Las capturas se generan de forma automática fuera de pantalla con `./gradlew :d
 | **Monitor** | ![Monitor](capturas/escritorio/monitor-light.png) | Vista previa del escritorio extendido, selector de resolución (1280×800 / 1920×1080 / 2560×1600), tasa (30/60/90 fps) y retorno táctil. |
 | **Ajustes** | ![Ajustes](capturas/escritorio/ajustes-light.png) | Tema, información del core nativo (versión, JNA o simulado), interruptores persistentes *Enlace real por cable USB* y *Permitir conexión por Wi-Fi (red local)* (IA-015; solo habilitado con el enlace real) y acerca de. |
 
-### 5.2 Android (pendientes de tomar en el teléfono)
+### 5.2 Android (Samsung A30, Android 11 — IA-016)
 
-Las capturas de Android se tomarán en la sesión con el teléfono físico (no se usa emulador). Ruta de destino: `docs/capturas/android/`.
+Capturas tomadas en el teléfono durante la campaña de pruebas (ver [`PRUEBAS_DISPOSITIVO.md`](PRUEBAS_DISPOSITIVO.md)). Para repetirlas: `bash scripts/prueba-e2e-dispositivo.sh`.
 
-```bash
-# Con el teléfono conectado y la app abierta en cada pestaña:
-adb exec-out screencap -p > docs/capturas/android/enlace-light.png
-```
-
-| Vista | Archivo esperado | Qué debe mostrar y comentar |
+| Vista | Captura | Comentario |
 | :--- | :--- | :--- |
-| Enlace | `enlace-light.png`, `enlace-dark.png` | Interruptor de enlace real, ordenador por USB, PIN tras conectar. |
-| Avisos (sin acceso) | `avisos-sin-acceso.png` | Tarjeta «Sin acceso» y botón **Abrir ajustes de acceso** (caso de permiso denegado). |
-| Avisos (con acceso) | `avisos-light.png` | Notificaciones reales espejadas y resueltas desde la PC. |
-| Portapapeles | `portapapeles-light.png` | Historial con entradas de ambos orígenes. |
-| Multimedia | `multimedia-light.png` | Medidores de Music Mode y micrófono activos. |
-| Pantalla | `pantalla-light.png` | Receptor del monitor secundario. |
-| Permiso denegado | `permiso-denegado.png` | Tarjeta de permiso denegado permanentemente con **Abrir ajustes**. |
-| Notificación de estado | `notificacion-estado.png` | Notificación persistente del servicio en primer plano. |
+| **Enlace** (conectado por Wi-Fi) | <img src="capturas/android/enlace-conectado-wifi.png" width="220"> | Ordenador agregado por IP, medio Wi-Fi (prioridad 2), núcleo nativo por JNI, **PIN verificado con ECDH** idéntico al del escritorio y «Confirmado en ambos equipos». La latencia aparece como «—» porque la mide la PC. |
+| **Avisos** (sin acceso) | <img src="capturas/android/avisos-sin-acceso.png" width="220"> | Caso denegado del acceso especial: explicación y botón **Abrir ajustes de acceso**. |
+| **Avisos** (con acceso) | <img src="capturas/android/avisos-light.png" width="220"> | Notificaciones reales capturadas, con **Marcar leída** y **Descartar** también desde el teléfono; insignia con el número pendiente. |
+| **Portapapeles** | <img src="capturas/android/portapapeles-light.png" width="220"> | Envío manual, botón «Enviar portapapeles del teléfono» e historial por origen. |
+| **Multimedia** | <img src="capturas/android/multimedia-light.png" width="220"> | *Music Mode* con medidor y cámara/micrófono con el formato negociado. |
+| **Permiso denegado** | <img src="capturas/android/permiso-denegado.png" width="220"> | Cámara y micrófono **denegados permanentemente**: uso de cada permiso y **Abrir ajustes de la app**. |
+| **Pantalla** | <img src="capturas/android/pantalla-light.png" width="220"> | Interruptor del monitor secundario. |
+| **Monitor secundario** | <img src="capturas/android/monitor-secundario.png" width="420"> | Pantalla del ordenador a pantalla completa en horizontal, relación de aspecto respetada y botón de cierre (tras corregir B-05 y B-14; [antes](capturas/android/monitor-deformado-antes.png)). |
+| **Notificación de estado** | <img src="capturas/android/notificacion-estado.png" width="220"> | Servicio en primer plano: ordenador, PIN verificado y medio; al expandirla ofrece **Desconectar**. |
+
+Capturas del escritorio con el enlace real: [`capturas/escritorio-real/`](capturas/escritorio-real/).

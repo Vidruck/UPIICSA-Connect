@@ -16,6 +16,8 @@
 | [`DATOS_PERSISTENCIA_Y_SINCRONIZACION.md`](DATOS_PERSISTENCIA_Y_SINCRONIZACION.md) | Preferencias, base de datos local y diagrama ER, backend remoto, multimedia en la nube, resiliencia sin conexión y cola de sincronización. |
 | [`SEGURIDAD.md`](SEGURIDAD.md) | Credenciales, claves de firma, tokens y seguridad del enlace (emparejamiento y cifrado). |
 | [`REVISION_SEGURIDAD.md`](REVISION_SEGURIDAD.md) | Revisión de seguridad: activos, superficie de ataque, amenazas (STRIDE), hallazgos y riesgos residuales. |
+| [`PRUEBAS_DISPOSITIVO.md`](PRUEBAS_DISPOSITIVO.md) | Pruebas con teléfono físico: entorno, 34 casos, resultados, métricas y pendientes. |
+| [`BUGS.md`](BUGS.md) | Registro de bugs con pasos, causa, corrección, prueba de regresión y estado. |
 | [`CONTRATOS_DUMMY.md`](CONTRATOS_DUMMY.md) | Inventario de datos simulados y contratos temporales (`[DUMMY-PRUEBAS]`). |
 | [`BITACORA_IA.md`](BITACORA_IA.md) | Bitácora obligatoria de intervenciones de IA y auditoría del código generado (validación, depuración y corrección). |
 | [`HISTORIAL_COMMITS.md`](HISTORIAL_COMMITS.md) | Historial de commits generado desde Git (equivalente al *Log* de Android Studio). |
