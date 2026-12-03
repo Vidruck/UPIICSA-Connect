@@ -66,6 +66,14 @@ class DesktopConnectionService(
 
     override val sessionState: StateFlow<DesktopSessionState> = mutableSessionState.asStateFlow()
 
+    @Volatile
+    private var lastClipboardFromPhone: String? = null
+
+    @Volatile
+    private var connectAttempt = 0
+
+    private var pendingDisplayFrames = 0L
+
     /**
      * Describe el núcleo nativo inyectado (binario Rust vía JNA o simulación Kotlin).
      */
@@ -124,7 +132,13 @@ class DesktopConnectionService(
             )
             ?: TransportType.USB_CABLE
 
+        val attempt = synchronized(this) { ++connectAttempt }
+        mutate { markConnecting("Esperando a ${device.deviceName} por ${chosenTransport.shortLabel}…") }
         if (!transportPort.connect(device, chosenTransport, direction)) {
+            if (attempt != connectAttempt) {
+                // [DECISIÓN TÉCNICA]: Un intento más reciente reemplazó a este; su resultado decide el estado.
+                return aggregate.snapshot()
+            }
             return mutate {
                 reportFailure("No fue posible enlazar con ${device.deviceName}")
                 log(clock(), ActivityCategory.CONNECTION, "Falla al enlazar ${device.deviceName}")
@@ -308,7 +322,8 @@ class DesktopConnectionService(
                     remoteCameraMic = toggles.remoteCameraMic.copy(
                         cameraEnabled = enableCamera,
                         microphoneEnabled = enableMicrophone,
-                        useBackCamera = useBackCamera
+                        useBackCamera = useBackCamera,
+                        resolutionLabel = if (linkMode.realActive) REAL_CAMERA_LABEL else toggles.remoteCameraMic.resolutionLabel
                     )
                 )
             }
@@ -402,6 +417,7 @@ class DesktopConnectionService(
                 if (!toggles.syncClipboard) {
                     return current
                 }
+                lastClipboardFromPhone = event.text
                 clipboardPort.writeClipboardText(event.text)
                 mutate {
                     updateClipboard(event.text, fromMobile = true, epochMillis = clock())
@@ -538,7 +554,9 @@ class DesktopConnectionService(
             // [DECISIÓN TÉCNICA]: La primera lectura de cada sesión solo fija la referencia; lo copiado antes de conectar no se envía al teléfono.
             val changed = lastSeen != null && text != lastSeen
             lastSeen = text
-            if (changed && text.isNotBlank() && text != state.sharedClipboardText) {
+            // [DECISIÓN TÉCNICA]: Se compara con el estado leído después del portapapeles: si el texto acaba de llegar del teléfono, no se devuelve (evita el eco).
+            val fresh = aggregate.snapshot()
+            if (changed && text.isNotBlank() && text != fresh.sharedClipboardText && text != lastClipboardFromPhone) {
                 pushClipboardText(text)
             }
         }
@@ -558,6 +576,16 @@ class DesktopConnectionService(
             .flatMapLatest { config -> if (config == null) emptyFlow() else virtualDisplayPort.encodedStream(config).map { config to it } }
             .collect { (config, nal) ->
                 sendMessage(ChannelMessage.DisplayVideoChunk(sequence++, config.widthPx, config.heightPx, nal))
+                val type = if (nal.size > 4) nal[4].toInt() and NAL_TYPE_MASK else 0
+                if (type == NAL_SLICE || type == NAL_IDR) {
+                    pendingDisplayFrames++
+                }
+                // [DECISIÓN TÉCNICA]: El contador de cuadros se publica por lotes para no recalcular la interfaz con cada unidad NAL.
+                if (pendingDisplayFrames >= DISPLAY_COUNTER_BATCH) {
+                    val frames = pendingDisplayFrames
+                    pendingDisplayFrames = 0
+                    mutate { updateMediaTelemetry { it.copy(displayFramesSent = it.displayFramesSent + frames) } }
+                }
             }
     }
 
@@ -598,6 +626,11 @@ class DesktopConnectionService(
 
     private companion object {
         const val MUSIC_SAMPLE_RATE_HZ = 48_000
+        const val REAL_CAMERA_LABEL = "Cámara del teléfono (H.264 1280×720 o JPEG 640×480)"
+        const val NAL_TYPE_MASK = 0x1F
+        const val NAL_SLICE = 1
+        const val NAL_IDR = 5
+        const val DISPLAY_COUNTER_BATCH = 15L
         const val PHONE_MUSIC_TITLE = "Audio del teléfono (Music Mode)"
         const val PIN_ROTATION_MS = 30_000L
     }

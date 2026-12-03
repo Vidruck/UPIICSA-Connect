@@ -56,7 +56,7 @@ object ExistingProcessLines {
                 try {
                     awaitCancellation()
                 } finally {
-                    process.destroy()
+                    ProcessTermination.stop(process)
                 }
             }
             try {
@@ -105,7 +105,7 @@ class SystemProcessByteStreamer : ProcessByteStreamer {
                 try {
                     awaitCancellation()
                 } finally {
-                    process.destroy()
+                    ProcessTermination.stop(process)
                 }
             }
             try {
@@ -130,4 +130,24 @@ class SystemProcessByteStreamer : ProcessByteStreamer {
     private companion object {
         const val CHUNK_BYTES = 64 * 1024
     }
+}
+
+/**
+ * Detención segura de procesos de larga duración.
+ */
+object ProcessTermination {
+
+    /**
+     * Cierra la salida estándar (un programa bloqueado escribiendo en la tubería recibe EPIPE), envía SIGTERM y, si no
+     * termina en un segundo, lo mata. Sin esto `ffmpeg` quedaba huérfano al detener el monitor secundario.
+     */
+    fun stop(process: Process) {
+        runCatching { process.inputStream.close() }
+        process.destroy()
+        if (!process.waitFor(GRACE_MS, java.util.concurrent.TimeUnit.MILLISECONDS)) {
+            process.destroyForcibly()
+        }
+    }
+
+    private const val GRACE_MS = 1_000L
 }

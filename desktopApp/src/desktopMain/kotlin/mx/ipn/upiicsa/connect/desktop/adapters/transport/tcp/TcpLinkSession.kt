@@ -10,6 +10,7 @@ import java.io.Closeable
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.ServerSocket
+import java.net.SocketException
 import java.net.SocketTimeoutException
 
 /**
@@ -24,6 +25,7 @@ class TcpLinkSession(
 ) : Closeable {
 
     private var serverSocket: ServerSocket? = null
+    private var boundPort: Int? = null
     private var lanServerSocket: ServerSocket? = null
 
     /**
@@ -43,8 +45,12 @@ class TcpLinkSession(
         val server = serverSocket ?: ServerSocket().apply {
             reuseAddress = true
             // [DECISIÓN TÉCNICA]: Solo se escucha en loopback: el cable USB llega por `adb reverse` y no se expone un puerto sin mTLS en la LAN.
-            bind(InetSocketAddress(bindAddress, requestedPort), 1)
-        }.also { serverSocket = it }
+            bind(InetSocketAddress(bindAddress, boundPort ?: requestedPort), 1)
+        }.also {
+            serverSocket = it
+            // [DECISIÓN TÉCNICA]: Al reabrir tras cancelar una espera se conserva el puerto efectivo (el túnel adb reverse y las pruebas con puerto 0 apuntan a él).
+            boundPort = it.localPort
+        }
         return server.localPort
     }
 
@@ -68,6 +74,9 @@ class TcpLinkSession(
      */
     suspend fun awaitPhone(medium: TransportType, timeoutMs: Int): FrameSocketChannel? = withContext(Dispatchers.IO) {
         closeChannel()
+        if (medium == TransportType.WIFI_LAN) {
+            restartLan()
+        }
         val server = if (medium == TransportType.WIFI_LAN) {
             listenLan() ?: return@withContext null
             checkNotNull(lanServerSocket)
@@ -82,7 +91,31 @@ class TcpLinkSession(
             FrameSocketChannel(socket, rustCore, medium).also { channel = it }
         } catch (error: SocketTimeoutException) {
             null
+        } catch (error: SocketException) {
+            // [DECISIÓN TÉCNICA]: Un intento de conexión más reciente cerró el socket de escucha para cancelar esta espera.
+            null
         }
+    }
+
+    /**
+     * Cierra los sockets de escucha para cancelar una espera en curso y descartar conexiones viejas encoladas (por
+     * ejemplo, intentos fallidos por Wi-Fi); la siguiente espera los vuelve a abrir.
+     */
+    @Synchronized
+    fun restartServers() {
+        serverSocket?.close()
+        serverSocket = null
+        lanServerSocket?.close()
+        lanServerSocket = null
+    }
+
+    /**
+     * Vacía la cola de conexiones Wi-Fi no aceptadas (intentos viejos o sondeos de la red) reabriendo su socket.
+     */
+    @Synchronized
+    private fun restartLan() {
+        lanServerSocket?.close()
+        lanServerSocket = null
     }
 
     /**

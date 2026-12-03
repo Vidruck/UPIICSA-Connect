@@ -21,6 +21,12 @@ class TcpLinkTransportAdapter(
     private var reversedSerial: String? = null
     private var reversedPort: Int = 0
 
+    @Volatile
+    private var attempt = 0
+
+    @Volatile
+    private var waiting = false
+
     /**
      * Lista los teléfonos conectados por cable con depuración USB autorizada.
      */
@@ -30,7 +36,7 @@ class TcpLinkTransportAdapter(
                 deviceId = ADB_ID_PREFIX + device.serial,
                 deviceName = "${device.model} (USB ADB)",
                 modelName = device.model,
-                androidSdkVersion = null,
+                androidSdkVersion = device.sdkVersion,
                 availableTransports = listOf(TransportType.USB_CABLE),
                 preferredTransport = TransportType.USB_CABLE
             )
@@ -52,6 +58,12 @@ class TcpLinkTransportAdapter(
         transport: TransportType,
         direction: ConnectionDirection
     ): Boolean = withContext(Dispatchers.IO) {
+        val current = synchronized(this@TcpLinkTransportAdapter) { ++attempt }
+        if (waiting) {
+            // [DECISIÓN TÉCNICA]: Solo si otro intento sigue esperando se cierra la escucha para cancelarlo; así no se descarta un teléfono que se conectó un instante antes.
+            session.restartServers()
+        }
+        waiting = true
         releaseTunnel()
         val port = session.listen()
         val serial = device.deviceId.takeIf { it.startsWith(ADB_ID_PREFIX) }?.removePrefix(ADB_ID_PREFIX)
@@ -64,6 +76,12 @@ class TcpLinkTransportAdapter(
         }
         val medium = if (device.deviceId == WIFI_DEVICE.deviceId) TransportType.WIFI_LAN else TransportType.USB_CABLE
         val channel = session.awaitPhone(medium, acceptTimeoutMs)
+        // [DECISIÓN TÉCNICA]: Si un intento más reciente reemplazó a este, no se toca el túnel que el otro creó.
+        if (current != attempt) {
+            channel?.close()
+            return@withContext false
+        }
+        waiting = false
         if (channel == null) {
             releaseTunnel()
         }

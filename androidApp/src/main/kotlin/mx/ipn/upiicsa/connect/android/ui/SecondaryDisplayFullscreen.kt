@@ -1,6 +1,7 @@
 package mx.ipn.upiicsa.connect.android.ui
 
 import android.app.Activity
+import android.content.pm.ActivityInfo
 import android.view.Surface
 import android.view.SurfaceHolder
 import android.view.SurfaceView
@@ -9,6 +10,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
@@ -34,13 +36,16 @@ import androidx.core.view.WindowInsetsControllerCompat
  */
 @Composable
 fun SecondaryDisplayFullscreen(
+    videoWidth: Int,
+    videoHeight: Int,
     onSurface: (Surface?) -> Unit,
     onTouch: (Int, Float, Float) -> Unit,
     onExit: () -> Unit
 ) {
     ImmersiveMode()
+    LandscapeOrientation()
     BackHandler(onBack = onExit)
-    Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
+    Box(modifier = Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
         AndroidView(
             factory = { context ->
                 SurfaceView(context).apply {
@@ -53,8 +58,9 @@ fun SecondaryDisplayFullscreen(
                     })
                 }
             },
+            // [DECISIÓN TÉCNICA]: La superficie conserva la relación de aspecto del video (con bandas negras) para que la imagen no se deforme y las coordenadas del toque coincidan con lo dibujado.
             modifier = Modifier
-                .fillMaxSize()
+                .aspectRatio(videoWidth.coerceAtLeast(1).toFloat() / videoHeight.coerceAtLeast(1).toFloat())
                 .pointerInput(Unit) {
                     awaitEachGesture {
                         val down = awaitFirstDown()
@@ -76,6 +82,19 @@ fun SecondaryDisplayFullscreen(
         FilledTonalIconButton(onClick = onExit, modifier = Modifier.align(Alignment.TopEnd).padding(12.dp)) {
             Icon(Icons.Rounded.Close, contentDescription = "Salir del monitor secundario")
         }
+    }
+}
+
+/**
+ * Gira la pantalla a horizontal mientras se muestra el escritorio y restaura la orientación al salir.
+ */
+@Composable
+private fun LandscapeOrientation() {
+    val view = LocalView.current
+    DisposableEffect(view) {
+        val activity = view.context as? Activity
+        activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        onDispose { activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED }
     }
 }
 

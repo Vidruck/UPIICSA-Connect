@@ -34,6 +34,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -67,6 +68,8 @@ fun AndroidConnectionPanelScreen(viewModel: AndroidConnectionViewModel) {
     UpiicsaConnectTheme(themePreference = uiState.themePreference) {
         if (uiState.displayFullscreen) {
             SecondaryDisplayFullscreen(
+                videoWidth = uiState.featureToggles.secondaryDisplay.widthPx,
+                videoHeight = uiState.featureToggles.secondaryDisplay.heightPx,
                 onSurface = viewModel::onDisplaySurface,
                 onTouch = viewModel::sendTouch,
                 onExit = { viewModel.toggleSecondaryDisplay(false) }
@@ -102,6 +105,7 @@ fun AndroidConnectionPanelScreen(viewModel: AndroidConnectionViewModel) {
                         onRescan = viewModel::cargarEstadoInicial,
                         onRealLinkToggle = viewModel::setRealLinkEnabled,
                         onConfirmPairing = viewModel::confirmPairing,
+                        onAddManualDesktop = viewModel::addManualDesktop,
                         onRetryPermission = viewModel::retryPermissions
                     )
                     AndroidTab.AVISOS -> AvisosTab(
@@ -148,12 +152,13 @@ private fun EncabezadoMovilUpiicsa(uiState: AndroidConnectionUiState, onCycleThe
             ) {
                 UpiicsaBrandMark(size = 36.dp)
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("UPIICSA-Connect", style = MaterialTheme.typography.titleMedium)
+                    Text("UPIICSA-Connect", style = MaterialTheme.typography.titleMedium, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                     Text(
                         text = uiState.statusMessage,
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
                     )
                 }

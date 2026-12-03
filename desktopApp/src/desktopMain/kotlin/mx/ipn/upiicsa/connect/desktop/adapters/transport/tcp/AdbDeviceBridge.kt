@@ -5,7 +5,7 @@ import mx.ipn.upiicsa.connect.desktop.adapters.process.ProcessRunner
 /**
  * Dispositivo Android visible para `adb` con depuración USB autorizada.
  */
-data class AdbDevice(val serial: String, val model: String)
+data class AdbDevice(val serial: String, val model: String, val sdkVersion: Int? = null)
 
 /**
  * Envoltura mínima de la herramienta `adb`: listado de dispositivos y túnel `adb reverse` hacia el servidor TCP local.
@@ -23,8 +23,15 @@ class AdbDeviceBridge(
         if (result == null || !result.succeeded) {
             return emptyList()
         }
-        return parseDevicesOutput(result.stdout)
+        return parseDevicesOutput(result.stdout).map { device -> device.copy(sdkVersion = sdkVersion(device.serial)) }
     }
+
+    /**
+     * Nivel de API de Android del dispositivo (`ro.build.version.sdk`); `null` si no responde.
+     */
+    fun sdkVersion(serial: String): Int? =
+        runner.run(listOf(adbExecutable, "-s", serial, "shell", "getprop", "ro.build.version.sdk"), stdin = null, timeoutMs = COMMAND_TIMEOUT_MS)
+            ?.takeIf { it.succeeded }?.stdout?.trim()?.toIntOrNull()
 
     /**
      * Crea el túnel `adb reverse tcp:<puerto> tcp:<puerto>` para que el teléfono alcance el servidor del ordenador en `127.0.0.1`.

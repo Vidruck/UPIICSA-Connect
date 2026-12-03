@@ -138,6 +138,14 @@ class DesktopSessionAggregate(
     }
 
     /**
+     * Indica que se espera al teléfono (los botones de conexión se deshabilitan hasta terminar el intento).
+     */
+    fun markConnecting(message: String): DesktopSessionState {
+        currentState = currentState.copy(status = ConnectionStatus.PAIRING, statusMessage = message)
+        return currentState
+    }
+
+    /**
      * Registra una falla de enlace dejando la sesión en estado de error con un mensaje explicativo.
      */
     fun reportFailure(message: String): DesktopSessionState {

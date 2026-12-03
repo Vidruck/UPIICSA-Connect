@@ -20,6 +20,7 @@ class AndroidDisplayDecoder {
     private var waitingForParameters = true
     private var presentationUs = 0L
     private val info = MediaCodec.BufferInfo()
+    private val accessUnit = AccessUnitAssembler()
 
     /**
      * Cuadros mostrados desde que se conectó la superficie.
@@ -66,9 +67,16 @@ class AndroidDisplayDecoder {
     }
 
     /**
-     * Crea el decodificador si cambió el tamaño, entrega la unidad y dibuja los cuadros listos.
+     * Agrupa las unidades NAL en cuadros completos (x264 divide cada cuadro en varias rebanadas) y decodifica cada uno.
      */
     private fun decode(nal: ByteArray, width: Int, height: Int) {
+        accessUnit.add(nal)?.let { (frame, config) -> decodeUnit(frame, config, width, height) }
+    }
+
+    /**
+     * Crea el decodificador si cambió el tamaño, entrega el cuadro y dibuja los listos.
+     */
+    private fun decodeUnit(nal: ByteArray, codecConfig: Boolean, width: Int, height: Int) {
         val target = surface ?: return
         if (codec == null || size != width to height) {
             releaseCodec()
@@ -82,8 +90,7 @@ class AndroidDisplayDecoder {
             waitingForParameters = true
         }
         val active = codec ?: return
-        val type = if (nal.size > 4) nal[4].toInt() and 0x1F else 0
-        if (waitingForParameters && type != NAL_SPS) {
+        if (waitingForParameters && !codecConfig) {
             return
         }
         waitingForParameters = false
@@ -94,9 +101,10 @@ class AndroidDisplayDecoder {
                     clear()
                     put(nal)
                 }
-                val flags = if (type == NAL_SPS || type == NAL_PPS) MediaCodec.BUFFER_FLAG_CODEC_CONFIG else 0
-                active.queueInputBuffer(index, 0, nal.size, presentationUs, flags)
-                presentationUs += FRAME_US
+                active.queueInputBuffer(index, 0, nal.size, presentationUs, if (codecConfig) MediaCodec.BUFFER_FLAG_CODEC_CONFIG else 0)
+                if (!codecConfig) {
+                    presentationUs += FRAME_US
+                }
             }
             while (true) {
                 val output = active.dequeueOutputBuffer(info, 0)
@@ -121,8 +129,6 @@ class AndroidDisplayDecoder {
     }
 
     private companion object {
-        const val NAL_SPS = 7
-        const val NAL_PPS = 8
         const val INPUT_TIMEOUT_US = 5_000L
         const val FRAME_US = 16_666L
     }

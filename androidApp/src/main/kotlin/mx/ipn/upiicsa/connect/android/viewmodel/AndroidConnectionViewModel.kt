@@ -44,6 +44,7 @@ import mx.ipn.upiicsa.connect.android.model.permissions.PermissionRules
 import mx.ipn.upiicsa.connect.android.model.permissions.PermissionStatus
 import mx.ipn.upiicsa.connect.android.model.service.AndroidLinkForegroundRepository
 import mx.ipn.upiicsa.connect.android.model.service.LinkForegroundController
+import mx.ipn.upiicsa.connect.shared.link.UpiicsaLinkDefaults
 import mx.ipn.upiicsa.connect.shared.model.ActivityCategory
 import mx.ipn.upiicsa.connect.shared.model.ActivityLogEntry
 import mx.ipn.upiicsa.connect.shared.model.ClipboardHistoryEntry
@@ -158,6 +159,7 @@ class AndroidConnectionViewModel(
     private var realCameraJob: Job? = null
     private var lanDiscoveryJob: Job? = null
     private val lanDesktops = mutableMapOf<String, LanDesktop>()
+    private val manualDesktops = mutableMapOf<String, LanDesktop>()
 
     init {
         refreshPermissions()
@@ -264,7 +266,7 @@ class AndroidConnectionViewModel(
         viewModelScope.launch {
             _uiState.update { it.copy(isScanning = true, status = ConnectionStatus.SEARCHING) }
             val desktops = if (_uiState.value.useRealLink) {
-                listOf(socketLinkRepository.usbDesktop) + lanDesktops.values.map { it.toDescriptor() }
+                listOf(socketLinkRepository.usbDesktop) + (lanDesktops.values + manualDesktops.values).map { it.toDescriptor() }
             } else {
                 deviceRepository.scanAvailableDesktops()
             }
@@ -300,10 +302,34 @@ class AndroidConnectionViewModel(
             discovery.desktops().collect { found ->
                 lanDesktops.clear()
                 found.forEach { lanDesktops[it.toDescriptor().deviceId] = it }
-                _uiState.update { state ->
-                    state.copy(availableDesktops = listOf(socketLinkRepository.usbDesktop) + found.map { it.toDescriptor() })
-                }
+                publishDesktopList()
             }
+        }
+    }
+
+    /**
+     * Publica la lista de ordenadores: USB, encontrados por DNS-SD y agregados a mano.
+     */
+    private fun publishDesktopList() {
+        _uiState.update { state ->
+            state.copy(availableDesktops = listOf(socketLinkRepository.usbDesktop) + (lanDesktops.values + manualDesktops.values).map { it.toDescriptor() })
+        }
+    }
+
+    /**
+     * Agrega un ordenador por su IP (y puerto opcional) para conectarse por Wi-Fi cuando el descubrimiento no lo encuentra.
+     */
+    fun addManualDesktop(address: String) {
+        val desktop = LanDesktop.parseManual(address, UpiicsaLinkDefaults.LAN_TCP_PORT)
+        if (desktop == null) {
+            _uiState.update { it.copy(statusMessage = "Dirección no válida: use una IP como 192.168.1.20 o 192.168.1.20:47801") }
+            return
+        }
+        manualDesktops[desktop.toDescriptor().deviceId] = desktop
+        publishDesktopList()
+        _uiState.update { state ->
+            state.copy(statusMessage = "Ordenador ${desktop.host} agregado; pulse Conectar en la PC sobre «Teléfono por Wi-Fi» y luego aquí")
+                .withLog(ActivityCategory.CONNECTION, "Ordenador agregado a mano: ${desktop.host}:${desktop.port}")
         }
     }
 
@@ -679,7 +705,8 @@ class AndroidConnectionViewModel(
             state.copy(
                 featureToggles = state.featureToggles.copy(
                     remoteCameraMic = state.featureToggles.remoteCameraMic.copy(
-                        cameraEnabled = true, microphoneEnabled = true, useBackCamera = useBackCamera, resolutionLabel = "640×480 JPEG @ 15 fps"
+                        cameraEnabled = true, microphoneEnabled = true, useBackCamera = useBackCamera,
+                        resolutionLabel = if (socketLinkRepository.desktopCodecs.h264) "1280×720 H.264 @ 30 fps" else "640×480 JPEG @ 15 fps"
                     )
                 ),
                 statusMessage = "Cámara ${if (useBackCamera) "trasera" else "frontal"} y micrófono transmitiendo a la PC"
@@ -860,7 +887,7 @@ class AndroidConnectionViewModel(
      * Abre el enlace real con el ordenador por TCP y arranca los flujos de la sesión real.
      */
     private fun connectRealDesktop(desktop: RemoteDeviceDescriptor) {
-        val lan = lanDesktops[desktop.deviceId]
+        val lan = lanDesktops[desktop.deviceId] ?: manualDesktops[desktop.deviceId]
         val medium = if (lan != null) TransportType.WIFI_LAN else TransportType.USB_CABLE
         viewModelScope.launch {
             _uiState.update { it.copy(status = ConnectionStatus.PAIRING, statusMessage = "Conectando con el ordenador por ${medium.shortLabel}…") }
@@ -908,8 +935,11 @@ class AndroidConnectionViewModel(
             },
             viewModelScope.launch {
                 _uiState.first { it.userDataAllowed || it.status != ConnectionStatus.CONNECTED }
+                // [DECISIÓN TÉCNICA]: Se releen las notificaciones activas al confirmar el PIN; las publicadas durante la espera no pasaron por el flujo de nuevas.
+                val active = notificationSource().loadActiveNotifications().filterNot { it.isResolved }
+                _uiState.update { it.copy(notifications = active) }
                 if (_uiState.value.featureToggles.syncNotifications) {
-                    _uiState.value.notifications.filterNot { it.isResolved }.forEach { socketLinkRepository.publishNotification(it) }
+                    active.forEach { socketLinkRepository.publishNotification(it) }
                 }
                 notificationSource().incomingNotifications().collect { item ->
                     if (_uiState.value.featureToggles.syncNotifications) {
@@ -962,7 +992,7 @@ class AndroidConnectionViewModel(
                 }
                 linkForeground?.show(
                     "Enlazado con ${event.desktopName}",
-                    "PIN ${DisplayFormatters.pairingPin(event.pairingPin)} · cable USB. Toca para abrir la app."
+                    "PIN ${DisplayFormatters.pairingPin(event.pairingPin)} · ${_uiState.value.activeTransport?.shortLabel ?: "USB"}. Toca para abrir la app."
                 )
             }
             is DesktopLinkEvent.ClipboardFromDesktop -> {
@@ -1005,7 +1035,7 @@ class AndroidConnectionViewModel(
                 }
                 linkForeground?.show(
                     "Enlazado con el ordenador",
-                    "PIN verificado ${DisplayFormatters.pairingPin(event.pairingPin)} · cable USB. Toca para abrir la app."
+                    "PIN verificado ${DisplayFormatters.pairingPin(event.pairingPin)} · ${_uiState.value.activeTransport?.shortLabel ?: "USB"}. Toca para abrir la app."
                 )
             }
             is DesktopLinkEvent.MusicModeRequested -> when {
@@ -1026,7 +1056,7 @@ class AndroidConnectionViewModel(
             }
             is DesktopLinkEvent.Closed -> {
                 val wasUsb = _uiState.value.activeTransport == TransportType.USB_CABLE
-                val fallback = lanDesktops.values.firstOrNull()?.toDescriptor()?.takeIf { wasUsb }
+                val fallback = (lanDesktops.values + manualDesktops.values).firstOrNull()?.toDescriptor()?.takeIf { wasUsb }
                 _uiState.update { state ->
                     state.copy(
                         status = ConnectionStatus.DISCONNECTED,

@@ -60,4 +60,15 @@ class AdbDeviceBridgeTest {
         val devices = AdbDeviceBridge(SystemProcessRunner()).listDevices()
         assertTrue(devices.all { it.serial.isNotBlank() })
     }
+
+    /**
+     * Regresión del bug B-09: el nivel de API del teléfono se consulta con `getprop`.
+     */
+    @Test
+    fun consultaNivelDeApi() {
+        val bridge = AdbDeviceBridge(runner = { command, _, _ ->
+            if (command.contains("getprop")) ProcessResult(0, "30\n", "") else ProcessResult(0, "List of devices attached\nABC device model:SM_A305G\n", "")
+        })
+        assertEquals(listOf(AdbDevice("ABC", "SM A305G", 30)), bridge.listDevices())
+    }
 }

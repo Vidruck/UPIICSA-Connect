@@ -123,9 +123,11 @@ fun EnlaceTab(
     onRescan: () -> Unit,
     onRealLinkToggle: (Boolean) -> Unit,
     onConfirmPairing: () -> Unit,
+    onAddManualDesktop: (String) -> Unit,
     onRetryPermission: (PermissionPurpose) -> Unit
 ) {
     val tokens = UpiicsaThemeTokens.extendedColors
+    var manualAddress by rememberSaveable { mutableStateOf("") }
     TabColumn {
         Surface(shape = MaterialTheme.shapes.extraLarge, modifier = Modifier.fillMaxWidth()) {
             Column(
@@ -185,8 +187,8 @@ fun EnlaceTab(
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 MetricTile(
                     icon = Icons.Rounded.Speed,
-                    label = "Latencia",
-                    value = "${uiState.linkTelemetry.latencyMs} ms",
+                    label = if (uiState.useRealLink) "Latencia (PC)" else "Latencia",
+                    value = if (uiState.useRealLink) "—" else "${uiState.linkTelemetry.latencyMs} ms",
                     accent = tokens.info,
                     modifier = Modifier.weight(1f)
                 )
@@ -207,7 +209,7 @@ fun EnlaceTab(
             ServiceToggleRow(
                 icon = Icons.Rounded.Usb,
                 title = "Enlace real por cable USB",
-                subtitle = "Requiere depuración USB y el escritorio iniciado con -Dupiicsa.enlace=real (adb reverse)",
+                subtitle = "Requiere depuración USB y activar «Enlace real» en Ajustes del escritorio (adb reverse); también habilita el Wi-Fi",
                 checked = uiState.useRealLink,
                 onCheckedChange = onRealLinkToggle
             )
@@ -289,6 +291,25 @@ fun EnlaceTab(
                             }
                         }
                     }
+                }
+            }
+        }
+
+        if (uiState.useRealLink && uiState.connectedDesktop == null) {
+            SectionCard(
+                title = "Conectar por Wi-Fi con la IP",
+                subtitle = "Si el ordenador está en otra red o subred y no aparece en la lista",
+                icon = Icons.Rounded.Computer
+            ) {
+                OutlinedTextField(
+                    value = manualAddress,
+                    onValueChange = { manualAddress = it.trim() },
+                    label = { Text("IP del ordenador (puerto opcional, 47801)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Button(onClick = { onAddManualDesktop(manualAddress) }, enabled = manualAddress.isNotBlank()) {
+                    Text("Agregar ordenador")
                 }
             }
         }

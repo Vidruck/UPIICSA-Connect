@@ -107,4 +107,25 @@ class JavaSoundPcmWriterTest {
         writer.close()
         assertFalse(writer.isOpen)
     }
+
+    /**
+     * Regresión del bug B-02: en GNU/Linux Music Mode se reproduce con `pacat` (PipeWire/PulseAudio) en s16le.
+     */
+    @Test
+    fun linuxReproduceConPacat() = runBlocking {
+        val enviados = mutableListOf<ByteArray>()
+        var comando: List<String> = emptyList()
+        val pipe = object : mx.ipn.upiicsa.connect.desktop.adapters.process.ProcessPipe {
+            override val isAlive: Boolean = true
+            override fun offer(bytes: ByteArray): Boolean = enviados.add(bytes)
+            override fun close() = Unit
+        }
+        val linux = LinuxPipeWireAudioSinkAdapter(JavaSoundPcmWriter({ null })) { command -> comando = command; pipe }
+        assertTrue(linux.openMusicModeSink(48_000))
+        linux.writePcmSamples(shortArrayOf(0x0102))
+        assertEquals(LinuxPipeWireAudioSinkAdapter.playbackCommand(48_000), comando)
+        assertTrue(enviados.single().contentEquals(byteArrayOf(0x02, 0x01)))
+        assertEquals("pacat (PipeWire/PulseAudio)", linux.backendLabel)
+        linux.closeMusicModeSink()
+    }
 }

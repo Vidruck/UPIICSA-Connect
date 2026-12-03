@@ -33,6 +33,22 @@ data class LanDesktop(val name: String, val host: String, val port: Int) {
          * Prefijo de los identificadores de ordenadores encontrados por Wi-Fi.
          */
         const val ID_PREFIX = "lan:"
+
+        private val hostPattern = Regex("""^[A-Za-z0-9.\-]{1,253}$""")
+
+        /**
+         * Interpreta una dirección escrita por el usuario (`192.168.1.20` o `192.168.1.20:47801`); `null` si no es válida.
+         * Sirve cuando el ordenador está en otra subred y el anuncio DNS-SD (multicast) no llega.
+         */
+        fun parseManual(address: String, defaultPort: Int): LanDesktop? {
+            val text = address.trim()
+            val host = text.substringBeforeLast(':').takeIf { ':' in text } ?: text
+            val port = if (':' in text) text.substringAfterLast(':').toIntOrNull() ?: return null else defaultPort
+            if (!hostPattern.matches(host) || port !in 1..65_535) {
+                return null
+            }
+            return LanDesktop("Ordenador $host", host, port)
+        }
     }
 }
 

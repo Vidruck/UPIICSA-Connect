@@ -289,6 +289,27 @@ class DesktopConnectionServiceTest {
         assertEquals(listOf(ChannelMessage.ClipboardText(ContentOrigin.DESKTOP, "copiado en la PC")), clipboardMessages)
     }
 
+    /**
+     * Regresión del bug B-03 (eco del portapapeles): el texto recibido del teléfono no se devuelve aunque la vigilancia
+     * lo lea del portapapeles después de que la sesión ya cambió de texto.
+     */
+    @Test
+    fun textoDelTelefonoNoRegresaComoEco() = runTest {
+        service.connectToDevice(TELEFONO_USB, null, ConnectionDirection.DESKTOP_TO_MOBILE)
+        val watcher = launch { service.runClipboardWatchLoop() }
+        advanceTimeBy(1_500)
+        service.processPhoneEvent(PhoneEvent.ClipboardFromPhone("desde el teléfono"))
+        service.pushClipboardText("texto posterior de la PC")
+        os.clipboard = "desde el teléfono"
+        advanceTimeBy(3_000)
+        watcher.cancel()
+        val enviados = transport.sent
+            .map { (_, payload) -> ChannelMessageCodec.decode(payload) }
+            .filterIsInstance<ChannelMessage.ClipboardText>()
+            .map { it.text }
+        assertEquals(listOf("texto posterior de la PC"), enviados)
+    }
+
     private companion object {
         val TELEFONO_USB = RemoteDeviceDescriptor(
             deviceId = "usb-pixel8-upiicsa",
