@@ -10,10 +10,10 @@ Pull Requests hacia `dev`; el alcance del mensaje (`feat(android)`, `docs`, etc.
 
 | Dato | Valor |
 | :--- | :--- |
-| Commits totales | 52 |
+| Commits totales | 55 |
 | Fusiones (Pull Requests) | 7 |
 | Primer commit | 2026-11-18 |
-| Último commit | 2026-12-02 |
+| Último commit | 2026-12-03 |
 | Etiquetas | v0.1.0-alpha |
 
 ## Commits por tipo
@@ -21,11 +21,12 @@ Pull Requests hacia `dev`; el alcance del mensaje (`feat(android)`, `docs`, etc.
 | Tipo | Cantidad |
 | :--- | ---: |
 | `feat` | 28 |
-| `docs` | 11 |
+| `docs` | 13 |
 | `merge` | 6 |
 | `ci` | 3 |
 | `chore` | 3 |
 | `otro` | 1 |
+| `fix` | 1 |
 
 ## Historial cronológico
 
@@ -83,3 +84,6 @@ Pull Requests hacia `dev`; el alcance del mensaje (`feat(android)`, `docs`, etc.
 | 50 | 2026-12-02 | `42def4b` |  | feat(medios): H.264 por hardware con corrección de giro, Opus y negociación de códecs |
 | 51 | 2026-12-02 | `79d848c` |  | feat(monitor): pantalla del ordenador en la tablet con H.264 y retorno táctil; R8, AppImage con actualización delta y script E2E |
 | 52 | 2026-12-02 | `1449dcb` |  | docs: registrar la intervención IA-015, la revisión de seguridad y el avance al 93% con los pendientes por hardware justificados |
+| 53 | 2026-12-02 | `9384917` |  | docs: regenerar el historial de commits |
+| 54 | 2026-12-03 | `81bca9f` |  | fix: corregir los bugs encontrados en la prueba con teléfono físico |
+| 55 | 2026-12-03 | `544cc4d` |  | docs: informe de pruebas con teléfono físico, registro de bugs y capturas reales; intervención IA-016 |
