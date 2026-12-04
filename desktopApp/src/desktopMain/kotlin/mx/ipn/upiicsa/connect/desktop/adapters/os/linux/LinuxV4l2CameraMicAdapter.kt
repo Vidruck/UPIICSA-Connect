@@ -22,6 +22,7 @@ class LinuxV4l2CameraMicAdapter(
     private val micSampleRateHz: Int = 48_000
 ) : OsVirtualCameraMicOutboundPort {
 
+    private val cameraLock = Any()
     private var cameraPipe: ProcessPipe? = null
     private var cameraDevice: String? = null
     private var cameraFormat: Pair<Boolean, Int> = false to 0
@@ -39,7 +40,9 @@ class LinuxV4l2CameraMicAdapter(
      * Abre o cierra los dispositivos virtuales; retorna `true` si los solicitados quedaron listos en el sistema.
      */
     override suspend fun enableVirtualDevices(enableCamera: Boolean, enableMicrophone: Boolean): Boolean = withContext(Dispatchers.IO) {
-        val cameraReady = if (enableCamera) cameraPipe?.isAlive == true || openCamera() else closeCamera()
+        val cameraReady = synchronized(cameraLock) {
+            if (enableCamera) cameraPipe?.isAlive == true || openCamera() else closeCamera()
+        }
         val micReady = if (enableMicrophone) microphone.isOpen || microphone.open() else microphone.close()
         cameraReady && micReady
     }
@@ -51,8 +54,11 @@ class LinuxV4l2CameraMicAdapter(
         if (frameBytes.isEmpty()) {
             return
         }
-        switchCameraFormat(h264 = false, rotationDegrees = 0)
-        cameraPipe?.offer(frameBytes)
+        val pipe = synchronized(cameraLock) {
+            switchCameraFormat(h264 = false, rotationDegrees = 0)
+            cameraPipe
+        }
+        pipe?.offer(frameBytes)
         injectedVideoFrames++
     }
 
@@ -65,12 +71,15 @@ class LinuxV4l2CameraMicAdapter(
      * Entrega H.264 a `ffmpeg`; tras reiniciarlo (cambio de formato o de giro) espera un cuadro clave para no mostrar basura.
      */
     override suspend fun pushH264Frame(data: ByteArray, keyFrame: Boolean, rotationDegrees: Int) {
-        switchCameraFormat(h264 = true, rotationDegrees = rotationDegrees)
-        if (awaitingKeyFrame && !keyFrame) {
-            return
+        val pipe = synchronized(cameraLock) {
+            switchCameraFormat(h264 = true, rotationDegrees = rotationDegrees)
+            if (awaitingKeyFrame && !keyFrame) {
+                return
+            }
+            awaitingKeyFrame = false
+            cameraPipe
         }
-        awaitingKeyFrame = false
-        cameraPipe?.offer(data)
+        pipe?.offer(data)
         injectedVideoFrames++
     }
 

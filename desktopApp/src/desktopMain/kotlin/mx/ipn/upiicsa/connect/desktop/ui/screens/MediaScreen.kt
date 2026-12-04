@@ -106,7 +106,7 @@ fun MediaScreen(
                     if (!cameraMic.cameraEnabled || previewJpeg == null) {
                         null
                     } else {
-                        runCatching { SkiaImage.makeFromEncoded(previewJpeg!!).toComposeImageBitmap() }.getOrNull()
+                        runCatching { SkiaImage.makeFromEncoded(previewJpeg!!).use { it.toComposeImageBitmap() } }.getOrNull()
                     }
                 }
                 if (liveBitmap != null) {

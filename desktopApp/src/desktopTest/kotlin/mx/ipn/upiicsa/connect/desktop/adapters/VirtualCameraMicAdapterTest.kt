@@ -140,5 +140,33 @@ class VirtualCameraMicAdapterTest {
         val samples = assertNotNull(decoder.decode(byteArrayOf(0xF8.toByte(), 0xFF.toByte(), 0xFE.toByte())))
         assertEquals(960, samples.size)
         decoder.close()
+        decoder.close()
+        assertNull(decoder.decode(byteArrayOf(0xF8.toByte(), 0xFF.toByte(), 0xFE.toByte())))
+    }
+
+    /**
+     * Regresión P0: si pacat no arranca al habilitar el micrófono virtual, se descargan los módulos ya cargados.
+     */
+    @Test
+    fun microfonoDescargaModulosSiPacatFalla() = runBlocking {
+        var nextModule = 40
+        val runner = RecordingProcessRunner { command ->
+            if (command[1] == "load-module") ProcessResult(0, "${nextModule++}\n", "") else ProcessResult(0, "", "")
+        }
+        val adapter = LinuxV4l2CameraMicAdapter(
+            launcher = { null },
+            runner = runner,
+            findCameraDevice = { null }
+        )
+        assertFalse(adapter.enableVirtualDevices(enableCamera = false, enableMicrophone = true))
+        assertEquals(
+            listOf(
+                LinuxVirtualMediaCommands.loadMicSink(),
+                LinuxVirtualMediaCommands.loadMicSource(),
+                LinuxVirtualMediaCommands.unloadModule("41"),
+                LinuxVirtualMediaCommands.unloadModule("40")
+            ),
+            runner.calls.map { it.first }
+        )
     }
 }

@@ -28,4 +28,21 @@ class AccessUnitAssemblerTest {
         assertEquals(false, frame?.second)
         assertContentEquals(nal(0x65, 0x80, 3) + nal(0x65, 0x40, 4), frame?.first)
     }
+
+    /**
+     * Regresión P0: `reset()` y el límite `maxBufferedBytes` descartan fragmentos parciales para evitar fugas de memoria.
+     */
+    @Test
+    fun resetYLimiteDeBuferDescartanFragmentos() {
+        val assembler = AccessUnitAssembler(maxBufferedBytes = 12)
+        assertNull(assembler.add(nal(0x65, 0x80, 1, 2)))
+        assembler.reset()
+        assertNull(assembler.add(nal(0x67, 9)))
+        val config = assembler.add(nal(0x65, 0x80, 3))
+        assertEquals(true, config?.second)
+        assertContentEquals(nal(0x67, 9), config?.first)
+
+        assertNull(assembler.add(nal(0x65, 0x40, 1, 2, 3, 4, 5, 6, 7, 8, 9)))
+        assertNull(assembler.add(nal(0x41, 0x80, 7)))
+    }
 }

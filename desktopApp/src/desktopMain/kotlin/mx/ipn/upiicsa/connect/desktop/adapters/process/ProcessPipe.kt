@@ -104,12 +104,16 @@ class SystemProcessPipeLauncher(private val queueCapacity: Int = 8) : ProcessPip
             runCatching { process.outputStream.close() }
             if (!process.waitFor(EXIT_WAIT_MS, TimeUnit.MILLISECONDS)) {
                 process.destroy()
+                if (!process.waitFor(FORCE_WAIT_MS, TimeUnit.MILLISECONDS)) {
+                    process.destroyForcibly()
+                }
             }
         }
 
         private companion object {
             const val POLL_MS = 200L
             const val EXIT_WAIT_MS = 1_000L
+            const val FORCE_WAIT_MS = 500L
         }
     }
 }

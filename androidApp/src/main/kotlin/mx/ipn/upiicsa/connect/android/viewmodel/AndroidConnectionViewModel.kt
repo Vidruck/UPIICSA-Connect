@@ -34,6 +34,7 @@ import mx.ipn.upiicsa.connect.android.model.media.AndroidAudioCapture
 import mx.ipn.upiicsa.connect.android.model.media.AndroidCameraCapture
 import mx.ipn.upiicsa.connect.android.model.media.AndroidDisplayDecoder
 import mx.ipn.upiicsa.connect.android.model.media.AndroidH264CameraCapture
+import mx.ipn.upiicsa.connect.android.model.media.MediaProjectionHolder
 import mx.ipn.upiicsa.connect.android.model.media.RealMediaStreamer
 import mx.ipn.upiicsa.connect.android.model.nativecore.AndroidNativeCoreLoader
 import mx.ipn.upiicsa.connect.android.model.permissions.AndroidPermissionRepository
@@ -195,6 +196,7 @@ class AndroidConnectionViewModel(
      * Retira la notificación de estado cuando la Activity termina definitivamente (el enlace se cierra con el ámbito).
      */
     override fun onCleared() {
+        MediaProjectionHolder.clear()
         displayDecoder?.release()
         linkForeground?.stop()
         socketLinkRepository.disconnect()

@@ -4,6 +4,7 @@ import com.sun.jna.Library
 import com.sun.jna.Native
 import com.sun.jna.Pointer
 import com.sun.jna.ptr.IntByReference
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Decodificador de paquetes Opus a PCM de 16 bits.
@@ -73,18 +74,25 @@ object JnaOpusDecoderFactory : OpusDecoderFactory {
         val error = IntByReference()
         val state = lib.opus_decoder_create(sampleRateHz, channels, error) ?: return null
         if (error.value != 0) {
+            lib.opus_decoder_destroy(state)
             return null
         }
         return object : OpusPacketDecoder {
             private val buffer = ShortArray(MAX_FRAME_SAMPLES * channels)
+            private val closed = AtomicBoolean(false)
 
             override fun decode(packet: ByteArray): ShortArray? {
+                if (closed.get()) {
+                    return null
+                }
                 val samples = lib.opus_decode(state, packet, packet.size, buffer, MAX_FRAME_SAMPLES, 0)
                 return if (samples > 0) buffer.copyOf(samples * channels) else null
             }
 
             override fun close() {
-                lib.opus_decoder_destroy(state)
+                if (closed.compareAndSet(false, true)) {
+                    lib.opus_decoder_destroy(state)
+                }
             }
         }
     }

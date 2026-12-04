@@ -80,92 +80,96 @@ class SocketPhoneEventStreamAdapter(
                 }
             }
         }
-        link.incoming().collect { message ->
-            lastInbound.set(clock())
-            if (message is ChannelMessage.HandshakeHello && message.protocolVersion != ChannelMessageCodec.PROTOCOL_VERSION) {
-                closeReason.set(
-                    "Versión de protocolo incompatible (teléfono v${message.protocolVersion}, " +
-                        "ordenador v${ChannelMessageCodec.PROTOCOL_VERSION}); actualice ambas apps"
-                )
-                link.close()
-            } else if (message is ChannelMessage.PairingCommit) {
-                val reply = pairing.onCommit(message)
-                if (reply == null) {
-                    closeReason.set("Emparejamiento rechazado: compromiso inválido o repetido")
-                    link.close()
-                } else {
-                    try {
-                        link.send(reply)
-                    } catch (error: IOException) {
-                        link.close()
-                    }
-                }
-            } else if (message is ChannelMessage.PairingKey) {
-                val outcome = pairing.onPhoneKey(message)
-                if (outcome == null) {
-                    closeReason.set("Emparejamiento rechazado: la clave del teléfono no coincide con su compromiso (posible intermediario)")
-                    link.close()
-                } else {
-                    sessionTranscript = outcome.transcript
-                    link.enableEncryption(outcome.keys.desktopCipher())
-                    if (identityPort != null) {
-                        try {
-                            val proof = IdentityProofCrypto.buildProof(
-                                identity = identityPort.localIdentity(),
-                                deviceName = "UPIICSA-Connect Escritorio",
-                                transcript = outcome.transcript,
-                                role = IdentityRole.DESKTOP
-                            )
-                            link.send(proof)
-                        } catch (error: IOException) {
-                            link.close()
-                        }
-                    }
-                    send(PhoneEvent.PairingVerified(outcome.pin))
-                }
-            } else if (message is ChannelMessage.IdentityProof) {
-                val transcript = sessionTranscript
-                val verified = if (transcript != null && link.isEncrypted) {
-                    IdentityProofCrypto.verifyProof(message, transcript, IdentityRole.PHONE)
-                } else {
-                    null
-                }
-                if (verified == null) {
-                    closeReason.set("Identidad del teléfono inválida; posible suplantación")
-                    link.close()
-                } else {
-                    val alreadyTrusted = identityPort?.trustedPeers()?.isTrusted(verified.fingerprint, verified.publicKey) == true
-                    if (alreadyTrusted) {
-                        try {
-                            link.send(ChannelMessage.PairingConfirm(true))
-                        } catch (error: IOException) {
-                            link.close()
-                        }
-                    }
-                    send(
-                        PhoneEvent.PeerIdentityVerified(
-                            deviceId = verified.deviceId,
-                            deviceName = verified.deviceName,
-                            fingerprint = verified.fingerprint,
-                            publicKey = verified.publicKey,
-                            alreadyTrusted = alreadyTrusted
-                        )
+        try {
+            link.incoming().collect { message ->
+                lastInbound.set(clock())
+                if (message is ChannelMessage.HandshakeHello && message.protocolVersion != ChannelMessageCodec.PROTOCOL_VERSION) {
+                    closeReason.set(
+                        "Versión de protocolo incompatible (teléfono v${message.protocolVersion}, " +
+                            "ordenador v${ChannelMessageCodec.PROTOCOL_VERSION}); actualice ambas apps"
                     )
+                    link.close()
+                } else if (message is ChannelMessage.PairingCommit) {
+                    val reply = pairing.onCommit(message)
+                    if (reply == null) {
+                        closeReason.set("Emparejamiento rechazado: compromiso inválido o repetido")
+                        link.close()
+                    } else {
+                        try {
+                            link.send(reply)
+                        } catch (error: IOException) {
+                            link.close()
+                        }
+                    }
+                } else if (message is ChannelMessage.PairingKey) {
+                    val outcome = pairing.onPhoneKey(message)
+                    if (outcome == null) {
+                        closeReason.set("Emparejamiento rechazado: la clave del teléfono no coincide con su compromiso (posible intermediario)")
+                        link.close()
+                    } else {
+                        sessionTranscript = outcome.transcript
+                        link.enableEncryption(outcome.keys.desktopCipher())
+                        if (identityPort != null) {
+                            try {
+                                val proof = IdentityProofCrypto.buildProof(
+                                    identity = identityPort.localIdentity(),
+                                    deviceName = "UPIICSA-Connect Escritorio",
+                                    transcript = outcome.transcript,
+                                    role = IdentityRole.DESKTOP
+                                )
+                                link.send(proof)
+                            } catch (error: IOException) {
+                                link.close()
+                            }
+                        }
+                        send(PhoneEvent.PairingVerified(outcome.pin))
+                    }
+                } else if (message is ChannelMessage.IdentityProof) {
+                    val transcript = sessionTranscript
+                    val verified = if (transcript != null && link.isEncrypted) {
+                        IdentityProofCrypto.verifyProof(message, transcript, IdentityRole.PHONE)
+                    } else {
+                        null
+                    }
+                    if (verified == null) {
+                        closeReason.set("Identidad del teléfono inválida; posible suplantación")
+                        link.close()
+                    } else {
+                        val alreadyTrusted = identityPort?.trustedPeers()?.isTrusted(verified.fingerprint, verified.publicKey) == true
+                        if (alreadyTrusted) {
+                            try {
+                                link.send(ChannelMessage.PairingConfirm(true))
+                            } catch (error: IOException) {
+                                link.close()
+                            }
+                        }
+                        send(
+                            PhoneEvent.PeerIdentityVerified(
+                                deviceId = verified.deviceId,
+                                deviceName = verified.deviceName,
+                                fingerprint = verified.fingerprint,
+                                publicKey = verified.publicKey,
+                                alreadyTrusted = alreadyTrusted
+                            )
+                        )
+                    }
+                } else if (message is ChannelMessage.PairingConfirm) {
+                    if (message.confirmed && link.isEncrypted) {
+                        send(PhoneEvent.PhoneConfirmedPairing)
+                    }
+                } else if (message is ChannelMessage.EncodedAudioChunk) {
+                    val decoder = decoders.getOrPut(message.stream) { opusDecoders?.create(message.sampleRateHz, message.channels) }
+                    decoder?.decode(message.data)?.let { samples -> send(pcmEvent(message.stream, message.sequence, samples)) }
+                } else {
+                    toPhoneEvent(message)?.let { send(it) }
                 }
-            } else if (message is ChannelMessage.PairingConfirm) {
-                if (message.confirmed && link.isEncrypted) {
-                    send(PhoneEvent.PhoneConfirmedPairing)
-                }
-            } else if (message is ChannelMessage.EncodedAudioChunk) {
-                val decoder = decoders.getOrPut(message.stream) { opusDecoders?.create(message.sampleRateHz, message.channels) }
-                decoder?.decode(message.data)?.let { samples -> send(pcmEvent(message.stream, message.sequence, samples)) }
-            } else {
-                toPhoneEvent(message)?.let { send(it) }
             }
+        } finally {
+            heartbeats.cancel()
+            decoders.values.forEach { decoder -> runCatching { decoder?.close() } }
+            decoders.clear()
+            session.closeChannel(link)
         }
-        heartbeats.cancel()
-        decoders.values.forEach { it?.close() }
-        session.closeChannel(link)
         send(PhoneEvent.LinkClosed(closeReason.get()))
     }
 

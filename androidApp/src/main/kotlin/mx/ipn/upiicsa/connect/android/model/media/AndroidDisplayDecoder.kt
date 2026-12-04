@@ -5,6 +5,8 @@ import android.media.MediaFormat
 import android.os.Handler
 import android.os.HandlerThread
 import android.view.Surface
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Decodificador H.264 por hardware (capa Model) de la pantalla del ordenador hacia una `Surface` a pantalla completa.
@@ -21,6 +23,9 @@ class AndroidDisplayDecoder {
     private var presentationUs = 0L
     private val info = MediaCodec.BufferInfo()
     private val accessUnit = AccessUnitAssembler()
+    private val pendingNals = AtomicInteger(0)
+    private val overflowed = AtomicBoolean(false)
+    private val released = AtomicBoolean(false)
 
     /**
      * Cuadros mostrados desde que se conectó la superficie.
@@ -33,6 +38,9 @@ class AndroidDisplayDecoder {
      * Conecta la superficie donde se dibuja (al crearse el `SurfaceView`).
      */
     fun attach(target: Surface) {
+        if (released.get()) {
+            return
+        }
         handler.post {
             releaseCodec()
             surface = target
@@ -43,6 +51,8 @@ class AndroidDisplayDecoder {
      * Desconecta la superficie (al destruirse el `SurfaceView`).
      */
     fun detach() {
+        handler.removeCallbacksAndMessages(null)
+        pendingNals.set(0)
         handler.post {
             releaseCodec()
             surface = null
@@ -53,15 +63,39 @@ class AndroidDisplayDecoder {
      * Encola una unidad NAL (con código de inicio) de un video `width`×`height`.
      */
     fun feed(nal: ByteArray, width: Int, height: Int) {
-        handler.post { decode(nal, width, height) }
+        if (released.get()) {
+            return
+        }
+        if (pendingNals.incrementAndGet() > MAX_QUEUED_NALS) {
+            pendingNals.decrementAndGet()
+            overflowed.set(true)
+            return
+        }
+        handler.post {
+            try {
+                if (overflowed.compareAndSet(true, false)) {
+                    accessUnit.reset()
+                    waitingForParameters = true
+                }
+                decode(nal, width, height)
+            } finally {
+                pendingNals.updateAndGet { current -> (current - 1).coerceAtLeast(0) }
+            }
+        }
     }
 
     /**
      * Libera el decodificador y el hilo.
      */
     fun release() {
+        if (!released.compareAndSet(false, true)) {
+            return
+        }
+        handler.removeCallbacksAndMessages(null)
+        pendingNals.set(0)
         handler.post {
             releaseCodec()
+            surface = null
             thread.quitSafely()
         }
     }
@@ -80,12 +114,17 @@ class AndroidDisplayDecoder {
         val target = surface ?: return
         if (codec == null || size != width to height) {
             releaseCodec()
+            var created: MediaCodec? = null
             codec = runCatching {
-                MediaCodec.createDecoderByType(MediaFormat.MIMETYPE_VIDEO_AVC).apply {
-                    configure(MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, width, height), target, null, 0)
-                    start()
+                MediaCodec.createDecoderByType(MediaFormat.MIMETYPE_VIDEO_AVC).also { decoder ->
+                    created = decoder
+                    decoder.configure(MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, width, height), target, null, 0)
+                    decoder.start()
                 }
-            }.getOrNull() ?: return
+            }.getOrElse {
+                runCatching { created?.release() }
+                null
+            } ?: return
             size = width to height
             waitingForParameters = true
         }
@@ -97,10 +136,15 @@ class AndroidDisplayDecoder {
         try {
             val index = active.dequeueInputBuffer(INPUT_TIMEOUT_US)
             if (index >= 0) {
-                active.getInputBuffer(index)?.apply {
-                    clear()
-                    put(nal)
+                val input = active.getInputBuffer(index)
+                if (input == null || nal.size > input.capacity()) {
+                    active.queueInputBuffer(index, 0, 0, presentationUs, 0)
+                    accessUnit.reset()
+                    waitingForParameters = true
+                    return
                 }
+                input.clear()
+                input.put(nal)
                 active.queueInputBuffer(index, 0, nal.size, presentationUs, if (codecConfig) MediaCodec.BUFFER_FLAG_CODEC_CONFIG else 0)
                 if (!codecConfig) {
                     presentationUs += FRAME_US
@@ -114,7 +158,7 @@ class AndroidDisplayDecoder {
                 active.releaseOutputBuffer(output, true)
                 renderedFrames++
             }
-        } catch (error: IllegalStateException) {
+        } catch (error: RuntimeException) {
             releaseCodec()
         }
     }
@@ -123,13 +167,16 @@ class AndroidDisplayDecoder {
      * Detiene y libera el decodificador actual.
      */
     private fun releaseCodec() {
-        codec?.let { runCatching { it.stop() }; it.release() }
+        codec?.let { runCatching { it.stop() }; runCatching { it.release() } }
         codec = null
         size = null
+        accessUnit.reset()
+        waitingForParameters = true
     }
 
     private companion object {
         const val INPUT_TIMEOUT_US = 5_000L
         const val FRAME_US = 16_666L
+        const val MAX_QUEUED_NALS = 120
     }
 }
