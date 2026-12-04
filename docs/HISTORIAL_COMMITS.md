@@ -10,23 +10,24 @@ Pull Requests hacia `dev`; el alcance del mensaje (`feat(android)`, `docs`, etc.
 
 | Dato | Valor |
 | :--- | :--- |
-| Commits totales | 57 |
+| Commits totales | 61 |
 | Fusiones (Pull Requests) | 7 |
 | Primer commit | 2026-11-18 |
-| Último commit | 2026-12-03 |
-| Etiquetas | v0.1.0-alpha |
+| Último commit | 2026-12-04 |
+| Etiquetas | v0.1.0-alpha v1.0.0 |
 
 ## Commits por tipo
 
 | Tipo | Cantidad |
 | :--- | ---: |
 | `feat` | 29 |
-| `docs` | 14 |
+| `docs` | 15 |
 | `merge` | 6 |
+| `fix` | 3 |
 | `ci` | 3 |
 | `chore` | 3 |
+| `perf` | 1 |
 | `otro` | 1 |
-| `fix` | 1 |
 
 ## Historial cronológico
 
@@ -89,3 +90,7 @@ Pull Requests hacia `dev`; el alcance del mensaje (`feat(android)`, `docs`, etc.
 | 55 | 2026-12-03 | `544cc4d` |  | docs: informe de pruebas con teléfono físico, registro de bugs y capturas reales; intervención IA-016 |
 | 56 | 2026-12-03 | `a8d3961` |  | docs: regenerar el historial de commits |
 | 57 | 2026-12-03 | `51dea1a` |  | feat: identidad persistente, enlace real por omisión, cierre B-18/B-19 y preparación v1.0.0; intervención IA-017 |
+| 58 | 2026-12-03 | `52118ae` |  | docs: regenerar el historial de commits para v1.0.0 |
+| 59 | 2026-12-04 | `269ced7` |  | fix: prevenir fugas de recursos nativos y fallos P0 en audio, cámara, monitor y cierre; intervención IA-018 |
+| 60 | 2026-12-04 | `e6e95ba` |  | perf: optimizar rutas calientes P1 en FFI Rust, cifrado AES-GCM, video, cámara y puntero X11; intervención IA-019 |
+| 61 | 2026-12-04 | `24cdf43` |  | fix: acotar notificaciones en Android y sincronizar documentación de fases P2; intervención IA-020 |
