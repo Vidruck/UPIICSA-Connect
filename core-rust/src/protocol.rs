@@ -7,7 +7,7 @@ pub const MAX_TEXT_BYTES: usize = u16::MAX as usize;
 pub const MAX_BLOB_BYTES: usize = 4 * 1024 * 1024;
 
 /// Versión del formato de mensajes; viaja en `HandshakeHello` y ambos extremos deben coincidir para continuar.
-pub const PROTOCOL_VERSION: u16 = 2;
+pub const PROTOCOL_VERSION: u16 = 3;
 
 /// Origen de un contenido sincronizado entre el ordenador y el teléfono.
 #[repr(u8)]
@@ -139,6 +139,12 @@ pub enum ChannelMessage {
     Sealed {
         ciphertext: Vec<u8>,
     },
+    IdentityProof {
+        device_id: String,
+        device_name: String,
+        public_key: Vec<u8>,
+        signature: Vec<u8>,
+    },
 }
 
 /// Errores de codificación o decodificación de mensajes de aplicación.
@@ -174,6 +180,7 @@ mod tag {
     pub const PAIRING_KEY: u8 = 0x52;
     pub const PAIRING_CONFIRM: u8 = 0x53;
     pub const CODEC_SUPPORT: u8 = 0x54;
+    pub const IDENTITY_PROOF: u8 = 0x55;
     pub const SEALED: u8 = 0x7F;
     pub const HEARTBEAT: u8 = 0x60;
 }
@@ -206,6 +213,7 @@ impl ChannelMessage {
             | Self::PairingKey { .. }
             | Self::PairingConfirm { .. }
             | Self::CodecSupport { .. }
+            | Self::IdentityProof { .. }
             | Self::Sealed { .. } => ServiceChannel::SessionControl,
         }
     }
@@ -403,6 +411,18 @@ impl ChannelMessage {
                 out.push(tag::SEALED);
                 out.extend_from_slice(ciphertext);
             }
+            Self::IdentityProof {
+                device_id,
+                device_name,
+                public_key,
+                signature,
+            } => {
+                out.push(tag::IDENTITY_PROOF);
+                write_text(&mut out, device_id)?;
+                write_text(&mut out, device_name)?;
+                write_blob(&mut out, public_key)?;
+                write_blob(&mut out, signature)?;
+            }
         }
         Ok(out)
     }
@@ -568,6 +588,12 @@ impl ChannelMessage {
             }
             tag::SEALED => Self::Sealed {
                 ciphertext: reader.rest(),
+            },
+            tag::IDENTITY_PROOF => Self::IdentityProof {
+                device_id: reader.text()?,
+                device_name: reader.text()?,
+                public_key: reader.blob()?,
+                signature: reader.blob()?,
             },
             _ => return Err(ProtocolError::UnknownTag),
         };
@@ -799,6 +825,12 @@ mod tests {
             ChannelMessage::Sealed {
                 ciphertext: vec![1, 2, 3, 4, 5],
             },
+            ChannelMessage::IdentityProof {
+                device_id: "android-abc123".into(),
+                device_name: "Pixel 8 Pro".into(),
+                public_key: vec![0x30, 0x59, 0x01, 0x02],
+                signature: vec![0x30, 0x45, 0x03, 0x04],
+            },
         ];
         for mensaje in mensajes {
             let bytes = mensaje.encode().expect("Debe codificar");
@@ -981,6 +1013,20 @@ mod tests {
         assert_eq!(
             ChannelMessage::decode(&[0x31, 0, 0, 0, 1, 0, 1, 0, 1, 0xFF, 0xFF, 0xFF, 0xFF]),
             Err(ProtocolError::TextTooLong)
+        );
+        assert_eq!(
+            ChannelMessage::IdentityProof {
+                device_id: "id1".into(),
+                device_name: "Px".into(),
+                public_key: vec![0x01, 0x02],
+                signature: vec![0x03],
+            }
+            .encode()
+            .unwrap(),
+            vec![
+                0x55, 0, 3, b'i', b'd', b'1', 0, 2, b'P', b'x', 0, 0, 0, 2, 0x01, 0x02, 0, 0, 0, 1,
+                0x03
+            ]
         );
     }
 

@@ -19,13 +19,20 @@ import mx.ipn.upiicsa.connect.desktop.adapters.transport.tcp.TcpLinkSession
 import mx.ipn.upiicsa.connect.desktop.adapters.transport.tcp.TcpLinkTransportAdapter
 import mx.ipn.upiicsa.connect.desktop.application.DesktopConnectionService
 import mx.ipn.upiicsa.connect.desktop.domain.DesktopSessionAggregate
+import mx.ipn.upiicsa.connect.desktop.ports.outbound.DesktopIdentityOutboundPort
 import mx.ipn.upiicsa.connect.desktop.ports.outbound.OsAudioSinkOutboundPort
 import mx.ipn.upiicsa.connect.desktop.ports.outbound.OsClipboardOutboundPort
 import mx.ipn.upiicsa.connect.desktop.ports.outbound.OsNotificationOutboundPort
 import mx.ipn.upiicsa.connect.desktop.ports.outbound.OsVirtualCameraMicOutboundPort
 import mx.ipn.upiicsa.connect.desktop.ports.outbound.OsVirtualDisplayOutboundPort
+import mx.ipn.upiicsa.connect.shared.link.DeviceIdentityProvider
 import mx.ipn.upiicsa.connect.shared.link.FrameSocketChannel
+import mx.ipn.upiicsa.connect.shared.link.IdentityProofCrypto
+import mx.ipn.upiicsa.connect.shared.link.IdentityRole
+import mx.ipn.upiicsa.connect.shared.link.InMemoryDeviceIdentity
+import mx.ipn.upiicsa.connect.shared.link.InMemoryTrustedPeerStore
 import mx.ipn.upiicsa.connect.shared.link.PhonePairing
+import mx.ipn.upiicsa.connect.shared.link.TrustedPeerRepository
 import mx.ipn.upiicsa.connect.shared.model.ConnectionDirection
 import mx.ipn.upiicsa.connect.shared.model.ConnectionStatus
 import mx.ipn.upiicsa.connect.shared.model.NotificationResolutionAction
@@ -318,6 +325,105 @@ class TcpLinkLoopbackTest {
             val closed = service.sessionState.first { it.status == ConnectionStatus.DISCONNECTED }
             assertTrue(closed.activityLog.any { it.message.contains("Versión de protocolo incompatible (teléfono v99") })
             phone.close()
+        }
+    }
+
+    /**
+     * Verifica la autenticación de identidad persistente: la primera vez guarda el teléfono al confirmar el PIN y la
+     * segunda sesión se confirma automáticamente sin intervención del usuario.
+     */
+    @Test
+    fun identidadPersistenteAutenticaYReconectaAutomaticamente(): Unit = runBlocking {
+        val desktopIdentity = InMemoryDeviceIdentity.generate("pc")
+        val trustedStore = InMemoryTrustedPeerStore()
+        val identityPort = object : DesktopIdentityOutboundPort {
+            override fun localIdentity(): DeviceIdentityProvider = desktopIdentity
+            override fun trustedPeers(): TrustedPeerRepository = trustedStore
+        }
+        val phoneIdentity = InMemoryDeviceIdentity.generate("android")
+        val idSession = TcpLinkSession(core, requestedPort = 0)
+        val idService = DesktopConnectionService(
+            aggregate = DesktopSessionAggregate(),
+            rustCore = core,
+            transportPort = TcpLinkTransportAdapter(idSession, AdbDeviceBridge(runner = { _, _, _ -> null })),
+            notificationPort = os,
+            clipboardPort = os,
+            virtualDisplayPort = os,
+            virtualCameraMicPort = os,
+            audioSinkPort = os,
+            phoneEventPort = SocketPhoneEventStreamAdapter(idSession, identityPort = identityPort),
+            localDeviceId = desktopIdentity.deviceId,
+            identityPort = identityPort
+        )
+        val idScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        try {
+            withTimeout(20_000) {
+                val port = idSession.listen()
+                idScope.launch { idService.runPhoneEventLoop() }
+
+                val connect1 = idScope.async {
+                    idService.connectToDevice(TELEFONO_LOOPBACK, TransportType.USB_CABLE, ConnectionDirection.MOBILE_TO_DESKTOP)
+                }
+                val phone1 = connectPhone(port)
+                val pairing1 = PhonePairing()
+                idScope.launch {
+                    phone1.incoming().collect { message ->
+                        when (message) {
+                            is ChannelMessage.Heartbeat -> phone1.send(message)
+                            is ChannelMessage.PairingKey -> {
+                                val (ownKey, outcome) = assertNotNull(pairing1.onDesktopKey(message))
+                                phone1.send(ownKey)
+                                phone1.enableEncryption(outcome.keys.phoneCipher())
+                                phone1.send(IdentityProofCrypto.buildProof(phoneIdentity, "Pixel Test", outcome.transcript, IdentityRole.PHONE))
+                            }
+                            else -> Unit
+                        }
+                    }
+                }
+                assertEquals(ConnectionStatus.CONNECTED, connect1.await().status)
+                phone1.send(pairing1.commit())
+                idService.sessionState.first { it.peerFingerprintShort != null }
+                assertFalse(idService.sessionState.value.peerTrusted)
+
+                phone1.send(ChannelMessage.PairingConfirm(true))
+                idService.confirmPairing()
+                val trustedState = idService.sessionState.first { it.peerTrusted }
+                assertTrue(trustedStore.isTrusted(phoneIdentity.fingerprint, phoneIdentity.publicKeyEncoded))
+                assertTrue(trustedState.userDataAllowed)
+                phone1.close()
+                idService.sessionState.first { it.status == ConnectionStatus.DISCONNECTED }
+
+                val connect2 = idScope.async {
+                    idService.connectToDevice(TELEFONO_LOOPBACK, TransportType.USB_CABLE, ConnectionDirection.MOBILE_TO_DESKTOP)
+                }
+                val phone2 = connectPhone(port)
+                val pairing2 = PhonePairing()
+                val autoConfirmed = CompletableDeferred<Boolean>()
+                idScope.launch {
+                    phone2.incoming().collect { message ->
+                        when (message) {
+                            is ChannelMessage.Heartbeat -> phone2.send(message)
+                            is ChannelMessage.PairingKey -> {
+                                val (ownKey, outcome) = assertNotNull(pairing2.onDesktopKey(message))
+                                phone2.send(ownKey)
+                                phone2.enableEncryption(outcome.keys.phoneCipher())
+                                phone2.send(IdentityProofCrypto.buildProof(phoneIdentity, "Pixel Test", outcome.transcript, IdentityRole.PHONE))
+                            }
+                            is ChannelMessage.PairingConfirm -> if (message.confirmed) autoConfirmed.complete(true)
+                            else -> Unit
+                        }
+                    }
+                }
+                assertEquals(ConnectionStatus.CONNECTED, connect2.await().status)
+                phone2.send(pairing2.commit())
+                val reconnected = idService.sessionState.first { it.peerTrusted }
+                assertTrue(reconnected.pairingConfirmedHere && reconnected.pairingConfirmedByPhone)
+                assertTrue(autoConfirmed.await())
+                phone2.close()
+            }
+        } finally {
+            idScope.cancel()
+            idSession.close()
         }
     }
 

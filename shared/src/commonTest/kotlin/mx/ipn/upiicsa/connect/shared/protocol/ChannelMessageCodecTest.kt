@@ -39,7 +39,8 @@ class ChannelMessageCodecTest {
             ChannelMessage.TouchInput(1, 5_000, 10_000),
             ChannelMessage.EncodedVideoFrame(4, true, 270, 1280, 720, byteArrayOf(0, 0, 0, 1, 0x67)),
             ChannelMessage.EncodedAudioChunk(AudioStreamKind.MICROPHONE, 2, 48_000, 1, byteArrayOf(-4, -1, -2)),
-            ChannelMessage.Sealed(byteArrayOf(1, 2, 3, 4, 5))
+            ChannelMessage.Sealed(byteArrayOf(1, 2, 3, 4, 5)),
+            ChannelMessage.IdentityProof("android-abc123", "Pixel 8 Pro", byteArrayOf(0x30, 0x59, 1, 2), byteArrayOf(0x30, 0x45, 3, 4))
         )
         for (mensaje in mensajes) {
             assertEquals(mensaje, ChannelMessageCodec.decode(ChannelMessageCodec.encode(mensaje)))
@@ -121,7 +122,11 @@ class ChannelMessageCodecTest {
             ProtocolErrorKind.INVALID_ENUM_VALUE,
             assertFailsWith<ChannelProtocolException> { ChannelMessageCodec.decode(byteArrayOf(0x70, 0, 0x27, 0x11, 0, 0)) }.kind
         )
-        assertEquals(2, ChannelMessageCodec.PROTOCOL_VERSION)
+        assertContentEquals(
+            byteArrayOf(0x55, 0, 3, 'i'.code.toByte(), 'd'.code.toByte(), '1'.code.toByte(), 0, 2, 'P'.code.toByte(), 'x'.code.toByte(), 0, 0, 0, 2, 1, 2, 0, 0, 0, 1, 3),
+            ChannelMessageCodec.encode(ChannelMessage.IdentityProof("id1", "Px", byteArrayOf(1, 2), byteArrayOf(3)))
+        )
+        assertEquals(3, ChannelMessageCodec.PROTOCOL_VERSION)
     }
 
     /**

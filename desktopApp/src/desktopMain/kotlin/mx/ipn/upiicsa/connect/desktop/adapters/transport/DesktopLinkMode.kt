@@ -19,9 +19,9 @@ enum class DesktopLinkMode(val displayLabel: String) {
         const val ENV = "UPIICSA_ENLACE"
 
         /**
-         * Lee el modo de la propiedad o variable de entorno; el simulador es el valor por omisión.
+         * Lee el modo de la propiedad o variable de entorno; el enlace real es el valor por omisión.
          */
-        fun fromEnvironment(): DesktopLinkMode = environmentOverride() ?: SIMULATED
+        fun fromEnvironment(): DesktopLinkMode = environmentOverride() ?: REAL_TCP
 
         /**
          * Modo fijado por la propiedad o la variable de entorno (`real` o `simulado`); `null` si no se indicó.

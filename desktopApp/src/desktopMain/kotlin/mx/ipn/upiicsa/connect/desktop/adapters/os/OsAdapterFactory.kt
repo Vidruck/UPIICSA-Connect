@@ -12,11 +12,13 @@ import mx.ipn.upiicsa.connect.desktop.adapters.os.windows.WindowsWasapiAudioSink
 import mx.ipn.upiicsa.connect.desktop.adapters.os.windows.WindowsWin32ClipboardAdapter
 import mx.ipn.upiicsa.connect.desktop.adapters.os.windows.WindowsWinRtNotificationAdapter
 import mx.ipn.upiicsa.connect.desktop.adapters.preferences.FileDesktopPreferencesAdapter
+import mx.ipn.upiicsa.connect.desktop.adapters.security.FileDesktopIdentityAdapter
 import mx.ipn.upiicsa.connect.desktop.adapters.transport.DesktopLinkMode
 import mx.ipn.upiicsa.connect.desktop.adapters.transport.LinkPortsFactory
 import mx.ipn.upiicsa.connect.desktop.application.DesktopConnectionService
 import mx.ipn.upiicsa.connect.desktop.domain.DesktopSessionAggregate
 import mx.ipn.upiicsa.connect.desktop.ports.inbound.LinkModeInfo
+import mx.ipn.upiicsa.connect.desktop.ports.outbound.DesktopIdentityOutboundPort
 import mx.ipn.upiicsa.connect.desktop.ports.outbound.DesktopPreferencesOutboundPort
 import mx.ipn.upiicsa.connect.desktop.ports.outbound.OsAudioSinkOutboundPort
 import mx.ipn.upiicsa.connect.desktop.ports.outbound.OsClipboardOutboundPort
@@ -92,12 +94,19 @@ object OsAdapterFactory {
         platform: DesktopOsPlatform = detectHostPlatform(),
         rustCore: RustCoreBridgeContract = NativeCoreLoader.loadOrDummy(),
         preferences: DesktopPreferencesOutboundPort = FileDesktopPreferencesAdapter(),
-        linkModeOverride: DesktopLinkMode? = DesktopLinkMode.environmentOverride()
+        linkModeOverride: DesktopLinkMode? = DesktopLinkMode.environmentOverride(),
+        identityPort: DesktopIdentityOutboundPort = FileDesktopIdentityAdapter()
     ): DesktopConnectionService {
         val linkMode = DesktopLinkMode.resolve(linkModeOverride, preferences.isRealLinkPreferred())
         val bundle = createPortBundle(platform, linkMode)
         val wifiAllowed = linkMode == DesktopLinkMode.REAL_TCP && preferences.isWifiLinkAllowed()
-        val (transportPort, phoneEventPort) = LinkPortsFactory.create(linkMode, rustCore, wifiAllowed, bundle.virtualCameraMicPort::supportsH264)
+        val (transportPort, phoneEventPort) = LinkPortsFactory.create(
+            linkMode = linkMode,
+            rustCore = rustCore,
+            wifiAllowed = wifiAllowed,
+            h264Supported = bundle.virtualCameraMicPort::supportsH264,
+            identityPort = identityPort
+        )
         return DesktopConnectionService(
             aggregate = DesktopSessionAggregate(),
             rustCore = rustCore,
@@ -108,13 +117,15 @@ object OsAdapterFactory {
             virtualCameraMicPort = bundle.virtualCameraMicPort,
             audioSinkPort = bundle.audioSinkPort,
             phoneEventPort = phoneEventPort,
+            localDeviceId = identityPort.localIdentity().deviceId,
             linkMode = LinkModeInfo(
                 label = linkMode.displayLabel,
                 realActive = linkMode == DesktopLinkMode.REAL_TCP,
                 lockedByEnvironment = linkModeOverride != null,
                 wifiActive = wifiAllowed
             ),
-            preferencesPort = preferences
+            preferencesPort = preferences,
+            identityPort = identityPort
         )
     }
 }

@@ -279,6 +279,36 @@ sealed class ChannelMessage {
     }
 
     /**
+     * Prueba de identidad persistente ECDSA (P-256) sobre la transcripción del emparejamiento; viaja cifrada.
+     */
+    class IdentityProof(
+        val deviceId: String,
+        val deviceName: String,
+        val publicKey: ByteArray,
+        val signature: ByteArray
+    ) : ChannelMessage() {
+
+        /**
+         * Igualdad por contenido.
+         */
+        override fun equals(other: Any?): Boolean = other is IdentityProof && deviceId == other.deviceId &&
+            deviceName == other.deviceName && publicKey.contentEquals(other.publicKey) &&
+            signature.contentEquals(other.signature)
+
+        /**
+         * Código hash coherente con [equals].
+         */
+        override fun hashCode(): Int =
+            ((deviceId.hashCode() * 31 + deviceName.hashCode()) * 31 + publicKey.contentHashCode()) * 31 +
+                signature.contentHashCode()
+
+        /**
+         * Representación breve sin volcar claves ni firma.
+         */
+        override fun toString(): String = "IdentityProof(id=$deviceId, name=$deviceName, pub=${publicKey.size} B)"
+    }
+
+    /**
      * Canal lógico por el que debe enviarse el mensaje.
      */
     val channel: ServiceChannel
@@ -290,7 +320,7 @@ sealed class ChannelMessage {
             is DisplayCommand, is DisplayVideoChunk, is TouchInput -> ServiceChannel.SECONDARY_DISPLAY_VIDEO
             is AudioPcmChunk -> if (stream == AudioStreamKind.MUSIC_MODE) ServiceChannel.MUSIC_MODE_AUDIO else ServiceChannel.WEBCAM_MIC_STREAM
             is EncodedAudioChunk -> if (stream == AudioStreamKind.MUSIC_MODE) ServiceChannel.MUSIC_MODE_AUDIO else ServiceChannel.WEBCAM_MIC_STREAM
-            is HandshakeHello, is Heartbeat, is PairingCommit, is PairingKey, is PairingConfirm, is CodecSupport, is Sealed -> ServiceChannel.SESSION_CONTROL
+            is HandshakeHello, is Heartbeat, is PairingCommit, is PairingKey, is PairingConfirm, is CodecSupport, is IdentityProof, is Sealed -> ServiceChannel.SESSION_CONTROL
         }
 
     companion object {
@@ -331,7 +361,7 @@ object ChannelMessageCodec {
     /**
      * Versión del formato de mensajes (igual a `PROTOCOL_VERSION` de protocol.rs); ambos extremos deben coincidir.
      */
-    const val PROTOCOL_VERSION = 2
+    const val PROTOCOL_VERSION = 3
 
     /**
      * Longitud máxima de un bloque binario de audio o video (igual a `MAX_BLOB_BYTES` y al límite de la trama).
@@ -358,6 +388,7 @@ object ChannelMessageCodec {
     private const val TAG_PAIRING_KEY = 0x52
     private const val TAG_PAIRING_CONFIRM = 0x53
     private const val TAG_CODEC_SUPPORT = 0x54
+    private const val TAG_IDENTITY_PROOF = 0x55
 
     /**
      * Etiqueta de [ChannelMessage.Sealed].
@@ -501,6 +532,13 @@ object ChannelMessageCodec {
                 out.byte(TAG_SEALED)
                 out.raw(message.ciphertext)
             }
+            is ChannelMessage.IdentityProof -> {
+                out.byte(TAG_IDENTITY_PROOF)
+                out.text(message.deviceId)
+                out.text(message.deviceName)
+                out.blob(message.publicKey)
+                out.blob(message.signature)
+            }
         }
         return out.toByteArray()
     }
@@ -583,6 +621,7 @@ object ChannelMessageCodec {
                 ChannelMessage.EncodedAudioChunk(stream, sequence, sampleRate, channels, reader.blob())
             }
             TAG_SEALED -> ChannelMessage.Sealed(reader.rest())
+            TAG_IDENTITY_PROOF -> ChannelMessage.IdentityProof(reader.text(), reader.text(), reader.blob(), reader.blob())
             else -> throw ChannelProtocolException(ProtocolErrorKind.UNKNOWN_TAG)
         }
         reader.finish()

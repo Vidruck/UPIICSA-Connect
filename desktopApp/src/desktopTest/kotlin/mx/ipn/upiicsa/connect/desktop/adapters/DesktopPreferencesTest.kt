@@ -1,7 +1,10 @@
 package mx.ipn.upiicsa.connect.desktop.adapters
 
 import mx.ipn.upiicsa.connect.desktop.adapters.preferences.FileDesktopPreferencesAdapter
+import mx.ipn.upiicsa.connect.desktop.adapters.security.FileDesktopIdentityAdapter
 import mx.ipn.upiicsa.connect.desktop.adapters.transport.DesktopLinkMode
+import mx.ipn.upiicsa.connect.shared.link.InMemoryDeviceIdentity
+import mx.ipn.upiicsa.connect.shared.model.TrustedPeerInfo
 import java.nio.file.Files
 import java.nio.file.Paths
 import kotlin.test.Test
@@ -16,21 +19,47 @@ import kotlin.test.assertTrue
 class DesktopPreferencesTest {
 
     /**
-     * Verifica que la preferencia se guarde y se lea del archivo, y que un archivo dañado equivalga al simulador.
+     * Verifica que la preferencia se guarde y se lea del archivo, y que por omisión (o archivo dañado) use el enlace real.
      */
     @Test
     fun guardaYLeePreferenciaDeEnlace() {
         val directory = Files.createTempDirectory("upiicsa-ajustes")
         val file = directory.resolve("sub/ajustes.properties")
         val preferences = FileDesktopPreferencesAdapter(file)
-        assertFalse(preferences.isRealLinkPreferred())
-        assertTrue(preferences.setRealLinkPreferred(true))
-        assertTrue(FileDesktopPreferencesAdapter(file).isRealLinkPreferred())
+        assertTrue(preferences.isRealLinkPreferred())
         assertTrue(preferences.setRealLinkPreferred(false))
         assertFalse(FileDesktopPreferencesAdapter(file).isRealLinkPreferred())
+        assertTrue(preferences.setRealLinkPreferred(true))
+        assertTrue(FileDesktopPreferencesAdapter(file).isRealLinkPreferred())
         Files.writeString(file, "enlace=\\u00ZZ")
-        assertFalse(FileDesktopPreferencesAdapter(file).isRealLinkPreferred())
+        assertTrue(FileDesktopPreferencesAdapter(file).isRealLinkPreferred())
         directory.toFile().deleteRecursively()
+    }
+
+    /**
+     * Verifica que la identidad del escritorio y los teléfonos de confianza persistan en disco entre reinicios.
+     */
+    @Test
+    fun persisteIdentidadYEquiposDeConfianza() {
+        val directory = Files.createTempDirectory("upiicsa-identidad")
+        try {
+            val adapter1 = FileDesktopIdentityAdapter(directory)
+            val id1 = adapter1.localIdentity()
+            val adapter2 = FileDesktopIdentityAdapter(directory)
+            val id2 = adapter2.localIdentity()
+            assertEquals(id1.deviceId, id2.deviceId)
+            assertEquals(id1.fingerprint, id2.fingerprint)
+
+            val phone = InMemoryDeviceIdentity.generate("android")
+            val info = TrustedPeerInfo(phone.fingerprint, phone.deviceId, "Pixel 8", 1_700_000_000_000L)
+            assertTrue(adapter1.trustedPeers().trust(info, phone.publicKeyEncoded))
+            assertTrue(adapter2.trustedPeers().isTrusted(phone.fingerprint, phone.publicKeyEncoded))
+            assertEquals(listOf(info), adapter2.trustedPeers().listTrusted())
+            assertTrue(adapter2.trustedPeers().revoke(phone.fingerprint))
+            assertFalse(adapter1.trustedPeers().isTrusted(phone.fingerprint, phone.publicKeyEncoded))
+        } finally {
+            directory.toFile().deleteRecursively()
+        }
     }
 
     /**

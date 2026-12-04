@@ -14,7 +14,7 @@ Este documento fija la plataforma objetivo de la app móvil, las versiones del S
 | `targetSdk` | **34** (Android 14) | `androidApp/build.gradle.kts` |
 | `compileSdk` | **34** | `androidApp/build.gradle.kts`, `shared/build.gradle.kts` |
 | ABI nativas del core Rust | `arm64-v8a`, `armeabi-v7a`, `x86`, `x86_64` (API 26 en `cargo ndk -P 26`) | tarea `buildRustAndroidCore` |
-| Versión de la app | `versionCode 1`, `versionName 0.1.0-alpha` | `androidApp/build.gradle.kts` |
+| Versión de la app | `versionCode 2`, `versionName 1.0.0` | `androidApp/build.gradle.kts` |
 | APK de liberación | R8 con `isMinifyEnabled` e `isShrinkResources` (`proguard-rules.pro`) | `androidApp/build.gradle.kts` |
 | Contraparte de escritorio | Windows 10/11 y GNU/Linux (x64) — JVM 17 con Compose Desktop | `desktopApp/` |
 

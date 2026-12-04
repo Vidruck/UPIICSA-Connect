@@ -85,7 +85,7 @@ object PairingCrypto {
         val digest = mac.doFinal()
         val value = ((digest[0].toLong() and 0xFF) shl 24) or ((digest[1].toLong() and 0xFF) shl 16) or
             ((digest[2].toLong() and 0xFF) shl 8) or (digest[3].toLong() and 0xFF)
-        PairingOutcome((value % 1_000_000L).toInt(), keys)
+        PairingOutcome((value % 1_000_000L).toInt(), keys, transcript)
     } catch (error: GeneralSecurityException) {
         null
     } catch (error: IllegalArgumentException) {

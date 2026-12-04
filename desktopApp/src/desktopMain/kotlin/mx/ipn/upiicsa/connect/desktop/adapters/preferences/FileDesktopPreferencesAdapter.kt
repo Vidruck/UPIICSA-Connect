@@ -14,9 +14,9 @@ import java.util.Properties
 class FileDesktopPreferencesAdapter(private val file: Path = defaultFile()) : DesktopPreferencesOutboundPort {
 
     /**
-     * Indica si el usuario eligió el enlace real; un archivo ausente o ilegible equivale al simulador.
+     * Indica si el usuario eligió el enlace real; un archivo ausente o ilegible inicia con el enlace real activo por omisión.
      */
-    override fun isRealLinkPreferred(): Boolean = load().getProperty(KEY_LINK_MODE) == VALUE_REAL
+    override fun isRealLinkPreferred(): Boolean = load().getProperty(KEY_LINK_MODE) != VALUE_SIMULATED
 
     /**
      * Guarda la preferencia de enlace; retorna `false` si no se pudo escribir el archivo.

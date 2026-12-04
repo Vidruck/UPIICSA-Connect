@@ -1,5 +1,7 @@
 package mx.ipn.upiicsa.connect.android.model
 
+import mx.ipn.upiicsa.connect.shared.link.DeviceIdentityProvider
+import mx.ipn.upiicsa.connect.shared.link.InMemoryDeviceIdentity
 import mx.ipn.upiicsa.connect.shared.protocol.RustCoreBridgeContract
 
 /**
@@ -7,15 +9,15 @@ import mx.ipn.upiicsa.connect.shared.protocol.RustCoreBridgeContract
  */
 class AndroidPairingRepository(
     private val rustCore: RustCoreBridgeContract,
+    private val identity: DeviceIdentityProvider = InMemoryDeviceIdentity.generate("android"),
     private val clock: () -> Long = System::currentTimeMillis
 ) {
 
     /**
-     * Identificador estable de este teléfono dentro del protocolo de emparejamiento.
+     * Identificador estable de este teléfono persistido por instalación en AndroidKeyStore.
      */
     val mobileDeviceId: String
-        // [DUMMY-PRUEBAS]: Identificador fijo en lugar de uno persistido en almacenamiento cifrado (Keystore) por instalación.
-        get() = "android-upiicsa-movil"
+        get() = identity.deviceId
 
     /**
      * Calcula el PIN de 6 dígitos que debe coincidir con el mostrado por el equipo de escritorio.

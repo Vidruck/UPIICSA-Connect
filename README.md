@@ -51,7 +51,7 @@ Plataforma multiplataforma de convergencia y continuidad entre equipos de escrit
 
 ## Descargas e Instalación
 
-Las versiones compiladas se publican en la sección [*Releases*](https://github.com/Vidruck/UPIICSA-Connect/releases) del repositorio. La versión actual es **`v0.1.0-alpha`** (*pre-release*: interfaz y core reales, servicios del sistema y conexión con el teléfono aún simulados; ver [`CHANGELOG.md`](CHANGELOG.md)).
+Las versiones compiladas se publican en la sección [*Releases*](https://github.com/Vidruck/UPIICSA-Connect/releases) del repositorio. La versión actual es **`v1.0.0`** (estable, probada con dispositivo físico; ver [`CHANGELOG.md`](CHANGELOG.md)).
 
 | Plataforma | Artefacto | Instalación |
 | :--- | :--- | :--- |
@@ -71,17 +71,17 @@ Verifique la integridad con `sha256sum -c SHA256SUMS.txt`.
 
 Sin publicar, el mismo flujo compila todos los artefactos en cada Pull Request que modifique el empaquetado (`packaging/`, `build.gradle.kts` de las apps, `core-rust/Cargo.toml` o el propio flujo) y puede ejecutarse manualmente desde la pestaña *Actions* una vez que esté en la rama por omisión.
 
-## Enlace Real por Cable USB (experimental)
+## Enlace Real por Cable USB y Wi-Fi LAN
 
-Por omisión ambas apps usan el teléfono/ordenador simulado. Para probar el enlace real (rama `dev`, aún no incluido en una liberación):
+Por omisión ambas apps inician con el **enlace real** activo (con tarjetas guía cuando aún no hay un equipo conectado y un botón/interruptor para cambiar al modo simulado de demostración sin hardware):
 
 1. Active la **depuración USB** en el teléfono, conéctelo por cable y autorice el equipo (`adb devices` debe mostrarlo como `device`).
-2. En el escritorio, active **Ajustes → Enlace real por cable USB** y reinicie la app (la preferencia se guarda en `~/.config/upiicsa-connect/ajustes.properties` o `%APPDATA%\UPIICSA-Connect\ajustes.properties`). Para una sola ejecución también puede usar `UPIICSA_ENLACE=real` o `-Dupiicsa.enlace=real`, que tienen prioridad sobre Ajustes.
+2. En el escritorio, el modo real ya viene activo (la preferencia se guarda en `~/.config/upiicsa-connect/ajustes.properties` o `%APPDATA%\UPIICSA-Connect\ajustes.properties`). Para forzar el modo simulado o real en una ejecución puede usar `UPIICSA_ENLACE=simulado|real` o `-Dupiicsa.enlace=simulado|real`, que tienen prioridad sobre Ajustes.
 3. En el escritorio pulse **Buscar** y **Conectar** sobre el teléfono detectado: se crea el túnel `adb reverse tcp:47800 tcp:47800` y el servidor espera 30 s.
-4. En Android, active **Enlace real por cable USB** (pestaña Enlace) y pulse **Conectar**. Ambos equipos muestran el mismo PIN.
+4. En Android pulse **Conectar**. Ambos equipos muestran el mismo PIN.
 5. Para espejar las notificaciones reales, en la pestaña **Avisos** pulse **Abrir ajustes de acceso** y conceda el «Acceso a notificaciones» a UPIICSA-Connect.
 
-El servidor USB escucha únicamente en `127.0.0.1`. Tras el emparejamiento ECDH ambos equipos muestran un PIN **verificado** y el canal se cifra con AES-256-GCM; pulse **El PIN coincide** en los dos.
+El servidor USB escucha únicamente en `127.0.0.1`. Tras el emparejamiento ECDH ambos equipos muestran un PIN **verificado**, intercambian su prueba de identidad persistente EC P-256 (`AndroidKeyStore` / `identidad.properties`) y cifran el canal con AES-256-GCM; la primera vez pulse **El PIN coincide** en ambos para guardar el equipo como dispositivo de confianza y automatizar las siguientes reconexiones.
 
 **Wi-Fi (opcional):** en el escritorio active **Ajustes → Permitir conexión por Wi-Fi** y reinicie. El teléfono encuentra el ordenador en la misma red (DNS-SD) y lo muestra en la pestaña Enlace; si están en subredes distintas o la red bloquea el multicast, use **Conectar por Wi-Fi con la IP** (puerto TCP 47801) y pulse **Conectar** en el escritorio sobre «Teléfono por Wi-Fi»; por Wi-Fi no circula ningún dato hasta confirmar el PIN en ambos equipos. Si se desconecta el cable con el Wi-Fi permitido, la sesión se reconecta sola por la red.
 
@@ -122,7 +122,7 @@ UPIICSA_PRUEBAS_SO_REAL=1 ./gradlew :desktopApp:desktopTest
 # Instaladores de escritorio del sistema anfitrión (incluyen el core nativo)
 ./gradlew :desktopApp:packageDeb          # GNU/Linux
 ./gradlew :desktopApp:packageMsi          # Windows
-bash packaging/linux/construir-appimage.sh 0.1.0   # .AppImage (tras createDistributable)
+bash packaging/linux/construir-appimage.sh 1.0.0   # .AppImage (tras createDistributable)
 ```
 
 Las pruebas de escritorio guardan capturas de las 7 secciones en modo claro y oscuro en `desktopApp/build/screenshots/`. Mientras no existan los transportes y drivers reales, los datos en vivo (notificaciones, audio, cámara, latidos) provienen de simuladores documentados en [`docs/CONTRATOS_DUMMY.md`](docs/CONTRATOS_DUMMY.md).

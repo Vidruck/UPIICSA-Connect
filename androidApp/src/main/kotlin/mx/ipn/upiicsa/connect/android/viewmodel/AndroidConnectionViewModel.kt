@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import mx.ipn.upiicsa.connect.android.model.AndroidDeviceRepository
+import mx.ipn.upiicsa.connect.android.model.AndroidKeystoreIdentityRepository
 import mx.ipn.upiicsa.connect.android.model.AndroidLanDiscoveryRepository
 import mx.ipn.upiicsa.connect.android.model.AndroidMediaStreamRepository
 import mx.ipn.upiicsa.connect.android.model.AndroidNotificationBridgeRepository
@@ -44,6 +45,11 @@ import mx.ipn.upiicsa.connect.android.model.permissions.PermissionRules
 import mx.ipn.upiicsa.connect.android.model.permissions.PermissionStatus
 import mx.ipn.upiicsa.connect.android.model.service.AndroidLinkForegroundRepository
 import mx.ipn.upiicsa.connect.android.model.service.LinkForegroundController
+import mx.ipn.upiicsa.connect.shared.link.DeviceIdentityProvider
+import mx.ipn.upiicsa.connect.shared.link.IdentityProofCrypto
+import mx.ipn.upiicsa.connect.shared.link.InMemoryDeviceIdentity
+import mx.ipn.upiicsa.connect.shared.link.InMemoryTrustedPeerStore
+import mx.ipn.upiicsa.connect.shared.link.TrustedPeerRepository
 import mx.ipn.upiicsa.connect.shared.link.UpiicsaLinkDefaults
 import mx.ipn.upiicsa.connect.shared.model.ActivityCategory
 import mx.ipn.upiicsa.connect.shared.model.ActivityLogEntry
@@ -58,6 +64,7 @@ import mx.ipn.upiicsa.connect.shared.model.RemoteDeviceDescriptor
 import mx.ipn.upiicsa.connect.shared.model.SecondaryDisplayConfig
 import mx.ipn.upiicsa.connect.shared.model.ThemePreference
 import mx.ipn.upiicsa.connect.shared.model.TransportType
+import mx.ipn.upiicsa.connect.shared.model.TrustedPeerInfo
 import mx.ipn.upiicsa.connect.shared.protocol.ChannelMessage
 import mx.ipn.upiicsa.connect.shared.util.DisplayFormatters
 
@@ -100,7 +107,11 @@ data class AndroidConnectionUiState(
     val frameTick: Long = 0L,
     val activityLog: List<ActivityLogEntry> = emptyList(),
     val coreEngineLabel: String = "",
-    val useRealLink: Boolean = false,
+    val useRealLink: Boolean = true,
+    val localFingerprintShort: String = "",
+    val peerTrusted: Boolean = false,
+    val peerFingerprintShort: String? = null,
+    val trustedPeers: List<TrustedPeerInfo> = emptyList(),
     val notificationAccessGranted: Boolean = false,
     val permissionStatus: Map<AppPermission, PermissionStatus> = emptyMap(),
     val pendingPermissionRequest: PermissionRequest? = null,
@@ -143,10 +154,18 @@ class AndroidConnectionViewModel(
     private val realMedia: RealMediaStreamer? = null,
     private val lanDiscovery: AndroidLanDiscoveryRepository? = null,
     private val displayDecoder: AndroidDisplayDecoder? = null,
+    private val identityProvider: DeviceIdentityProvider? = null,
+    private val trustedPeerRepository: TrustedPeerRepository? = null,
     private val clock: () -> Long = System::currentTimeMillis
 ) : ViewModel() {
 
-    private val _uiState = MutableStateFlow(AndroidConnectionUiState(coreEngineLabel = deviceRepository.coreEngineLabel()))
+    private val _uiState = MutableStateFlow(
+        AndroidConnectionUiState(
+            coreEngineLabel = deviceRepository.coreEngineLabel(),
+            localFingerprintShort = identityProvider?.shortFingerprint.orEmpty(),
+            trustedPeers = trustedPeerRepository?.listTrusted().orEmpty()
+        )
+    )
     val uiState: StateFlow<AndroidConnectionUiState> = _uiState.asStateFlow()
 
     private var sessionJobs: List<Job> = emptyList()
@@ -160,6 +179,9 @@ class AndroidConnectionViewModel(
     private var lanDiscoveryJob: Job? = null
     private val lanDesktops = mutableMapOf<String, LanDesktop>()
     private val manualDesktops = mutableMapOf<String, LanDesktop>()
+
+    @Volatile
+    private var pendingPeerIdentity: DesktopLinkEvent.PeerIdentityVerified? = null
 
     init {
         refreshPermissions()
@@ -342,6 +364,18 @@ class AndroidConnectionViewModel(
             state.copy(pairingConfirmedHere = true, statusMessage = if (state.pairingConfirmedByDesktop) "PIN confirmado en ambos equipos" else "Esperando confirmación en el ordenador")
                 .withLog(ActivityCategory.CONNECTION, "PIN confirmado en el teléfono")
         }
+        persistTrustedPeerIfConfirmed()
+    }
+
+    /**
+     * Elimina un ordenador de confianza guardado en el teléfono.
+     */
+    fun revokeTrustedPeer(fingerprint: String) {
+        trustedPeerRepository?.revoke(fingerprint)
+        _uiState.update { state ->
+            state.copy(trustedPeers = trustedPeerRepository?.listTrusted().orEmpty())
+                .withLog(ActivityCategory.CONNECTION, "Equipo olvidado de la lista de confianza")
+        }
     }
 
     /**
@@ -455,6 +489,7 @@ class AndroidConnectionViewModel(
             linkForeground?.stop()
             socketLinkRepository.disconnect()
             deviceRepository.disconnectDesktop()
+            pendingPeerIdentity = null
             _uiState.update { state ->
                 state.copy(
                     status = ConnectionStatus.DISCONNECTED,
@@ -464,6 +499,8 @@ class AndroidConnectionViewModel(
                     pairingVerified = false,
                     pairingConfirmedHere = false,
                     pairingConfirmedByDesktop = false,
+                    peerTrusted = false,
+                    peerFingerprintShort = null,
                     musicModePeakLevel = 0f,
                     microphoneLevel = 0f,
                     linkTelemetry = LinkTelemetry(),
@@ -889,6 +926,7 @@ class AndroidConnectionViewModel(
     private fun connectRealDesktop(desktop: RemoteDeviceDescriptor) {
         val lan = lanDesktops[desktop.deviceId] ?: manualDesktops[desktop.deviceId]
         val medium = if (lan != null) TransportType.WIFI_LAN else TransportType.USB_CABLE
+        pendingPeerIdentity = null
         viewModelScope.launch {
             _uiState.update { it.copy(status = ConnectionStatus.PAIRING, statusMessage = "Conectando con el ordenador por ${medium.shortLabel}…") }
             val error = if (lan != null) {
@@ -914,6 +952,8 @@ class AndroidConnectionViewModel(
                     pairingVerified = false,
                     pairingConfirmedHere = false,
                     pairingConfirmedByDesktop = false,
+                    peerTrusted = false,
+                    peerFingerprintShort = null,
                     requiresPinConfirmation = medium == TransportType.WIFI_LAN,
                     linkTelemetry = LinkTelemetry(signalQualityPercent = 100),
                     statusMessage = "Enlazado por ${medium.displayLabel}; compara el PIN con el ordenador"
@@ -988,7 +1028,8 @@ class AndroidConnectionViewModel(
         when (event) {
             is DesktopLinkEvent.Hello -> {
                 _uiState.update { state ->
-                    state.copy(pairingPin = event.pairingPin).withLog(ActivityCategory.CONNECTION, "Saludo recibido de ${event.desktopName}")
+                    state.copy(direction = event.direction, pairingPin = event.pairingPin)
+                        .withLog(ActivityCategory.CONNECTION, "Saludo recibido de ${event.desktopName} (${event.direction.displayLabel})")
                 }
                 linkForeground?.show(
                     "Enlazado con ${event.desktopName}",
@@ -1024,9 +1065,33 @@ class AndroidConnectionViewModel(
                     if (event.config.enabled) "El ordenador compartió su pantalla" else "El ordenador detuvo el monitor secundario"
                 )
             }
-            DesktopLinkEvent.DesktopConfirmed -> _uiState.update { state ->
-                state.copy(pairingConfirmedByDesktop = true, statusMessage = if (state.pairingConfirmedHere) "PIN confirmado en ambos equipos" else "El ordenador confirmó el PIN: confírmalo aquí")
-                    .withLog(ActivityCategory.CONNECTION, "PIN confirmado en el ordenador")
+            DesktopLinkEvent.DesktopConfirmed -> {
+                _uiState.update { state ->
+                    state.copy(pairingConfirmedByDesktop = true, statusMessage = if (state.pairingConfirmedHere) "PIN confirmado en ambos equipos" else "El ordenador confirmó el PIN: confírmalo aquí")
+                        .withLog(ActivityCategory.CONNECTION, "PIN confirmado en el ordenador")
+                }
+                persistTrustedPeerIfConfirmed()
+            }
+            is DesktopLinkEvent.PeerIdentityVerified -> {
+                pendingPeerIdentity = event
+                val shortFp = IdentityProofCrypto.formatShortFingerprint(event.fingerprint)
+                _uiState.update { state ->
+                    if (event.alreadyTrusted) {
+                        state.copy(
+                            peerTrusted = true,
+                            peerFingerprintShort = shortFp,
+                            pairingConfirmedHere = true,
+                            pairingConfirmedByDesktop = true,
+                            statusMessage = "Ordenador de confianza verificado (${event.deviceName})"
+                        ).withLog(ActivityCategory.CONNECTION, "Ordenador de confianza verificado ($shortFp)")
+                    } else {
+                        state.copy(peerFingerprintShort = shortFp)
+                            .withLog(ActivityCategory.CONNECTION, "Identidad del ordenador verificada ($shortFp)")
+                    }
+                }
+                if (!event.alreadyTrusted) {
+                    persistTrustedPeerIfConfirmed()
+                }
             }
             is DesktopLinkEvent.Paired -> {
                 _uiState.update { state ->
@@ -1057,6 +1122,7 @@ class AndroidConnectionViewModel(
             is DesktopLinkEvent.Closed -> {
                 val wasUsb = _uiState.value.activeTransport == TransportType.USB_CABLE
                 val fallback = (lanDesktops.values + manualDesktops.values).firstOrNull()?.toDescriptor()?.takeIf { wasUsb }
+                pendingPeerIdentity = null
                 _uiState.update { state ->
                     state.copy(
                         status = ConnectionStatus.DISCONNECTED,
@@ -1066,6 +1132,8 @@ class AndroidConnectionViewModel(
                         pairingVerified = false,
                         pairingConfirmedHere = false,
                         pairingConfirmedByDesktop = false,
+                        peerTrusted = false,
+                        peerFingerprintShort = null,
                         linkTelemetry = LinkTelemetry(),
                         featureToggles = LinkFeatureToggles(),
                         displayFullscreen = false,
@@ -1084,6 +1152,38 @@ class AndroidConnectionViewModel(
                     }
                 }
             }
+        }
+    }
+
+    /**
+     * Persiste el ordenador en el almacén de confianza cuando ambos equipos confirmaron el PIN SAS.
+     */
+    private fun persistTrustedPeerIfConfirmed() {
+        val peer = pendingPeerIdentity ?: return
+        val store = trustedPeerRepository ?: return
+        val current = _uiState.value
+        if (!current.pairingConfirmedHere || !current.pairingConfirmedByDesktop || current.peerTrusted) {
+            return
+        }
+        val saved = store.trust(
+            TrustedPeerInfo(
+                fingerprint = peer.fingerprint,
+                deviceId = peer.deviceId,
+                deviceName = current.connectedDesktop?.deviceName ?: peer.deviceName,
+                pairedAtMillis = clock()
+            ),
+            peer.publicKey
+        )
+        if (!saved) {
+            return
+        }
+        val shortFp = IdentityProofCrypto.formatShortFingerprint(peer.fingerprint)
+        _uiState.update { state ->
+            state.copy(
+                peerTrusted = true,
+                peerFingerprintShort = shortFp,
+                trustedPeers = store.listTrusted()
+            ).withLog(ActivityCategory.CONNECTION, "Ordenador guardado como equipo de confianza ($shortFp)")
         }
     }
 
@@ -1134,12 +1234,15 @@ class AndroidConnectionViewModel(
          */
         fun createDefault(context: Context? = null): AndroidConnectionViewModel {
             val rustCore = AndroidNativeCoreLoader.loadOrDummy()
-            val socketLink = AndroidSocketLinkRepository(rustCore)
+            val keystore = context?.let { AndroidKeystoreIdentityRepository(it) }
+            val identity: DeviceIdentityProvider = keystore ?: InMemoryDeviceIdentity.generate("android")
+            val trustedPeers: TrustedPeerRepository = keystore ?: InMemoryTrustedPeerStore()
+            val socketLink = AndroidSocketLinkRepository(rustCore, identity = identity, trustedPeers = trustedPeers)
             return AndroidConnectionViewModel(
                 deviceRepository = AndroidDeviceRepository(rustCore),
                 notificationRepository = AndroidNotificationBridgeRepository(),
                 mediaStreamRepository = AndroidMediaStreamRepository(rustCore),
-                pairingRepository = AndroidPairingRepository(rustCore),
+                pairingRepository = AndroidPairingRepository(rustCore, identity),
                 socketLinkRepository = socketLink,
                 systemNotificationRepository = context?.let { AndroidSystemNotificationRepository(it) },
                 systemClipboardRepository = context?.let { AndroidSystemClipboardRepository(it) },
@@ -1147,7 +1250,9 @@ class AndroidConnectionViewModel(
                 linkForeground = context?.let { AndroidLinkForegroundRepository(it) },
                 realMedia = context?.let { RealMediaStreamer(socketLink, AndroidAudioCapture(), AndroidCameraCapture(it), AndroidH264CameraCapture(it)) },
                 lanDiscovery = context?.let { AndroidLanDiscoveryRepository(it) },
-                displayDecoder = context?.let { AndroidDisplayDecoder() }
+                displayDecoder = context?.let { AndroidDisplayDecoder() },
+                identityProvider = identity,
+                trustedPeerRepository = trustedPeers
             )
         }
 

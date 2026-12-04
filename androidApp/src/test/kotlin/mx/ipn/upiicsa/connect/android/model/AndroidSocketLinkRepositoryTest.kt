@@ -60,7 +60,7 @@ class AndroidSocketLinkRepositoryTest {
 
                 assertEquals(
                     listOf(
-                        DesktopLinkEvent.Hello("PC UPIICSA", 482_913),
+                        DesktopLinkEvent.Hello("PC UPIICSA", 482_913, ConnectionDirection.MOBILE_TO_DESKTOP),
                         DesktopLinkEvent.Heartbeat,
                         DesktopLinkEvent.ClipboardFromDesktop("desde la PC"),
                         DesktopLinkEvent.Resolution(NotificationResolutionAction.QuickReply("n-1", "Voy")),

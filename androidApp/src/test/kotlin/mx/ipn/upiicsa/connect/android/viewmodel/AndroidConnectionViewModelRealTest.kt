@@ -18,6 +18,11 @@ import mx.ipn.upiicsa.connect.android.model.AndroidPairingRepository
 import mx.ipn.upiicsa.connect.android.model.AndroidSocketLinkRepository
 import mx.ipn.upiicsa.connect.android.model.NotificationBridgeSource
 import mx.ipn.upiicsa.connect.shared.link.FrameSocketChannel
+import mx.ipn.upiicsa.connect.shared.link.IdentityProofCrypto
+import mx.ipn.upiicsa.connect.shared.link.IdentityRole
+import mx.ipn.upiicsa.connect.shared.link.InMemoryDeviceIdentity
+import mx.ipn.upiicsa.connect.shared.link.InMemoryTrustedPeerStore
+import mx.ipn.upiicsa.connect.shared.link.DesktopPairing
 import mx.ipn.upiicsa.connect.shared.model.ConnectionDirection
 import mx.ipn.upiicsa.connect.shared.model.ConnectionStatus
 import mx.ipn.upiicsa.connect.shared.model.NotificationResolutionAction
@@ -128,6 +133,7 @@ class AndroidConnectionViewModelRealTest {
             )
 
             withTimeout(10_000) {
+                assertTrue(viewModel.uiState.value.useRealLink)
                 val accepted = async(Dispatchers.IO) { server.accept() }
                 viewModel.setRealLinkEnabled(true)
                 viewModel.connectToDesktop(socketRepo.usbDesktop)
@@ -137,7 +143,7 @@ class AndroidConnectionViewModelRealTest {
                     desktopChannel.incoming().collect { received.add(it) }
                 }
 
-                desktopChannel.send(ChannelMessage.HandshakeHello(ConnectionDirection.MOBILE_TO_DESKTOP, "PC-Prueba", 654_321))
+                desktopChannel.send(ChannelMessage.HandshakeHello(ConnectionDirection.DESKTOP_TO_MOBILE, "PC-Prueba", 654_321))
                 desktopChannel.send(ChannelMessage.ClipboardText(ContentOrigin.DESKTOP, "copiado en escritorio"))
 
                 while (viewModel.uiState.value.pairingPin != 654_321 ||
@@ -145,6 +151,7 @@ class AndroidConnectionViewModelRealTest {
                 ) {
                     delay(20)
                 }
+                assertEquals(ConnectionDirection.DESKTOP_TO_MOBILE, viewModel.uiState.value.direction)
 
                 viewModel.syncClipboard("copiado en telefono")
                 val posted = PhoneNotificationItem(
@@ -195,6 +202,101 @@ class AndroidConnectionViewModelRealTest {
 
                 readerJob.cancel()
                 desktopChannel.close()
+                viewModel.disconnectDesktop()
+            }
+        }
+    }
+
+    /**
+     * Verifica el flujo de identidad persistente en Android: primera confirmación guarda el ordenador y la segunda
+     * conexión lo reconoce como equipo de confianza automáticamente.
+     */
+    @Test
+    fun identidadPersistenteGuardaYReconoceOrdenador(): Unit = runBlocking {
+        val phoneIdentity = InMemoryDeviceIdentity.generate("android")
+        val desktopIdentity = InMemoryDeviceIdentity.generate("pc")
+        val trustedStore = InMemoryTrustedPeerStore()
+
+        ServerSocket().use { server ->
+            server.bind(InetSocketAddress(InetAddress.getLoopbackAddress(), 0))
+            val socketRepo = AndroidSocketLinkRepository(
+                rustCore = core,
+                host = "127.0.0.1",
+                port = server.localPort,
+                identity = phoneIdentity,
+                trustedPeers = trustedStore
+            )
+            val viewModel = AndroidConnectionViewModel(
+                deviceRepository = AndroidDeviceRepository(core),
+                notificationRepository = FakeNotificationBridgeSource(),
+                mediaStreamRepository = AndroidMediaStreamRepository(core),
+                pairingRepository = AndroidPairingRepository(core, phoneIdentity),
+                socketLinkRepository = socketRepo,
+                identityProvider = phoneIdentity,
+                trustedPeerRepository = trustedStore
+            )
+
+            withTimeout(10_000) {
+                val accepted1 = async(Dispatchers.IO) { server.accept() }
+                viewModel.connectToDesktop(socketRepo.usbDesktop)
+                val desktop1 = FrameSocketChannel(accepted1.await(), core, TransportType.USB_CABLE)
+                val pairing1 = DesktopPairing()
+                val reader1 = launch {
+                    desktop1.incoming().collect { message ->
+                        when (message) {
+                            is ChannelMessage.PairingCommit -> desktop1.send(pairing1.onCommit(message)!!)
+                            is ChannelMessage.PairingKey -> {
+                                val outcome = pairing1.onPhoneKey(message)!!
+                                desktop1.enableEncryption(outcome.keys.desktopCipher())
+                                desktop1.send(IdentityProofCrypto.buildProof(desktopIdentity, "PC-Lab", outcome.transcript, IdentityRole.DESKTOP))
+                            }
+                            else -> Unit
+                        }
+                    }
+                }
+                while (viewModel.uiState.value.peerFingerprintShort == null) {
+                    delay(20)
+                }
+                assertTrue(!viewModel.uiState.value.peerTrusted)
+                viewModel.confirmPairing()
+                desktop1.send(ChannelMessage.PairingConfirm(true))
+                while (!viewModel.uiState.value.peerTrusted) {
+                    delay(20)
+                }
+                assertTrue(trustedStore.isTrusted(desktopIdentity.fingerprint, desktopIdentity.publicKeyEncoded))
+                assertEquals(1, viewModel.uiState.value.trustedPeers.size)
+                reader1.cancel()
+                desktop1.close()
+                viewModel.disconnectDesktop()
+                while (viewModel.uiState.value.status != ConnectionStatus.DISCONNECTED) {
+                    delay(20)
+                }
+
+                val accepted2 = async(Dispatchers.IO) { server.accept() }
+                viewModel.connectToDesktop(socketRepo.usbDesktop)
+                val desktop2 = FrameSocketChannel(accepted2.await(), core, TransportType.USB_CABLE)
+                val pairing2 = DesktopPairing()
+                val reader2 = launch {
+                    desktop2.incoming().collect { message ->
+                        when (message) {
+                            is ChannelMessage.PairingCommit -> desktop2.send(pairing2.onCommit(message)!!)
+                            is ChannelMessage.PairingKey -> {
+                                val outcome = pairing2.onPhoneKey(message)!!
+                                desktop2.enableEncryption(outcome.keys.desktopCipher())
+                                desktop2.send(IdentityProofCrypto.buildProof(desktopIdentity, "PC-Lab", outcome.transcript, IdentityRole.DESKTOP))
+                            }
+                            else -> Unit
+                        }
+                    }
+                }
+                while (!viewModel.uiState.value.peerTrusted) {
+                    delay(20)
+                }
+                assertTrue(viewModel.uiState.value.pairingConfirmedHere && viewModel.uiState.value.pairingConfirmedByDesktop)
+                viewModel.revokeTrustedPeer(desktopIdentity.fingerprint)
+                assertTrue(viewModel.uiState.value.trustedPeers.isEmpty())
+                reader2.cancel()
+                desktop2.close()
                 viewModel.disconnectDesktop()
             }
         }

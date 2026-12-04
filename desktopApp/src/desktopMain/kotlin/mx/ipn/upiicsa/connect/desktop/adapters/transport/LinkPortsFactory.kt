@@ -8,6 +8,7 @@ import mx.ipn.upiicsa.connect.desktop.adapters.transport.tcp.AdbDeviceBridge
 import mx.ipn.upiicsa.connect.desktop.adapters.transport.tcp.SocketPhoneEventStreamAdapter
 import mx.ipn.upiicsa.connect.desktop.adapters.transport.tcp.TcpLinkSession
 import mx.ipn.upiicsa.connect.desktop.adapters.transport.tcp.TcpLinkTransportAdapter
+import mx.ipn.upiicsa.connect.desktop.ports.outbound.DesktopIdentityOutboundPort
 import mx.ipn.upiicsa.connect.desktop.ports.outbound.DeviceTransportOutboundPort
 import mx.ipn.upiicsa.connect.desktop.ports.outbound.PhoneEventStreamOutboundPort
 import mx.ipn.upiicsa.connect.shared.link.UpiicsaLinkDefaults
@@ -25,9 +26,10 @@ object LinkPortsFactory {
         linkMode: DesktopLinkMode,
         rustCore: RustCoreBridgeContract,
         wifiAllowed: Boolean = false,
-        h264Supported: () -> Boolean = { false }
+        h264Supported: () -> Boolean = { false },
+        identityPort: DesktopIdentityOutboundPort? = null
     ): Pair<DeviceTransportOutboundPort, PhoneEventStreamOutboundPort> = when (linkMode) {
-        // [DECISIÓN TÉCNICA]: El simulador sigue siendo el modo por omisión hasta validar el enlace real con dispositivos físicos.
+        // [DECISIÓN TÉCNICA]: El enlace real viene activo por omisión; el modo simulado se conserva para demostraciones sin hardware.
         DesktopLinkMode.SIMULATED -> MultiChannelTransportAdapter(rustCore) to DummyPhoneEventStreamAdapter()
         DesktopLinkMode.REAL_TCP -> {
             val session = TcpLinkSession(rustCore, lanPort = UpiicsaLinkDefaults.LAN_TCP_PORT.takeIf { wifiAllowed })
@@ -37,7 +39,8 @@ object LinkPortsFactory {
             TcpLinkTransportAdapter(session, AdbDeviceBridge(SystemProcessRunner())) to SocketPhoneEventStreamAdapter(
                 session,
                 opusDecoders = JnaOpusDecoderFactory.takeIf { it.isAvailable },
-                h264Supported = h264Supported
+                h264Supported = h264Supported,
+                identityPort = identityPort
             )
         }
     }

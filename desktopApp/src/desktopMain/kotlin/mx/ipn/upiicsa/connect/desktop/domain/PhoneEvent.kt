@@ -89,4 +89,15 @@ sealed class PhoneEvent {
      * El usuario activó o detuvo la cámara y el micrófono remotos desde el teléfono.
      */
     data class PhoneCameraMicChanged(val cameraEnabled: Boolean, val microphoneEnabled: Boolean, val useBackCamera: Boolean) : PhoneEvent()
+
+    /**
+     * Prueba de identidad persistente ECDSA verificada del teléfono conectado.
+     */
+    class PeerIdentityVerified(
+        val deviceId: String,
+        val deviceName: String,
+        val fingerprint: String,
+        val publicKey: ByteArray,
+        val alreadyTrusted: Boolean
+    ) : PhoneEvent()
 }

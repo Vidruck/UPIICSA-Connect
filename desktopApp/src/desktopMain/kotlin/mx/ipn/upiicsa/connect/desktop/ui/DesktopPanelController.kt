@@ -13,6 +13,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import mx.ipn.upiicsa.connect.desktop.domain.DesktopSessionState
@@ -74,6 +76,11 @@ class DesktopPanelController(
     val session: StateFlow<DesktopSessionState> = useCases.sessionState
 
     /**
+     * Último cuadro JPEG de la cámara del teléfono para vista previa en vivo (`null` en H.264 o simulado).
+     */
+    val cameraPreviewJpeg: StateFlow<ByteArray?> = useCases.cameraPreviewJpeg
+
+    /**
      * Estado local de la interfaz.
      */
     val local: StateFlow<DesktopPanelLocalState> = mutableLocal.asStateFlow()
@@ -100,6 +107,13 @@ class DesktopPanelController(
     }
 
     /**
+     * Olvida un teléfono de confianza por su huella y refresca la información en Ajustes.
+     */
+    fun revokeTrustedPeer(fingerprint: String) {
+        mutableCoreInfo.value = useCases.revokeTrustedPeer(fingerprint)
+    }
+
+    /**
      * Inicia la escucha de eventos del teléfono, la vigilancia del portapapeles y la primera búsqueda de dispositivos.
      */
     fun start() {
@@ -107,13 +121,23 @@ class DesktopPanelController(
         scope.launch { useCases.runClipboardWatchLoop() }
         scope.launch { useCases.runNotificationActionLoop() }
         scope.launch { useCases.runDisplayStreamLoop() }
+        scope.launch {
+            session.map { it.peerTrusted }.distinctUntilChanged().collect {
+                mutableCoreInfo.value = useCases.coreRuntimeInfo()
+            }
+        }
         refreshDevices()
     }
 
     /**
      * Cambia la sección visible del panel.
      */
-    fun selectSection(section: DesktopSection) = mutableLocal.update { it.copy(section = section) }
+    fun selectSection(section: DesktopSection) {
+        if (section == DesktopSection.AJUSTES || section == DesktopSection.INICIO) {
+            mutableCoreInfo.value = useCases.coreRuntimeInfo()
+        }
+        mutableLocal.update { it.copy(section = section) }
+    }
 
     /**
      * Cambia la preferencia de tema claro, oscuro o automático.

@@ -1,25 +1,30 @@
 package mx.ipn.upiicsa.connect.desktop.ui.screens
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BrightnessAuto
 import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Usb
+import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import mx.ipn.upiicsa.connect.desktop.ui.DesktopPanelController
@@ -111,14 +116,50 @@ fun SettingsScreen(controller: DesktopPanelController, local: DesktopPanelLocalS
                 enabled = core.realLinkPreferred
             )
             Text(
-                text = "Con el enlace real se usan el portapapeles y las notificaciones del sistema. Conecte el teléfono por USB con " +
-                    "depuración activada, pulse Conectar aquí y luego en la app Android.",
+                text = "El enlace real viene activo por omisión (portapapeles y notificaciones del sistema). Desactívalo si deseas probar la app en modo simulado sin teléfono. " +
+                    "Conecte el teléfono por USB con depuración activada, pulse Conectar aquí y luego en la app Android.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
+        SectionCard(
+            title = "Identidad y equipos de confianza",
+            subtitle = if (core.localFingerprintShort.isBlank()) "Identidad persistente EC P-256" else "Huella local: ${core.localFingerprintShort}",
+            icon = Icons.Rounded.VerifiedUser
+        ) {
+            if (core.trustedPeers.isEmpty()) {
+                Text(
+                    text = "Aún no hay teléfonos guardados. Tras confirmar el PIN en ambos equipos por primera vez, el teléfono se recordará automáticamente.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    core.trustedPeers.forEach { peer ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(peer.deviceName, style = MaterialTheme.typography.titleSmall)
+                                Text(
+                                    text = "${peer.deviceId} · ${peer.fingerprint.take(16).uppercase().chunked(4).joinToString("-")}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            OutlinedButton(onClick = { controller.revokeTrustedPeer(peer.fingerprint) }) {
+                                Icon(Icons.Rounded.DeleteOutline, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Text("  Olvidar")
+                            }
+                        }
+                    }
+                }
+            }
+        }
         SectionCard(title = "Acerca de", icon = Icons.Rounded.Info) {
-            UpiicsaWordmark(subtitle = "Escritorio ${controller.platformLabel} · Versión 0.1.0-alpha")
+            UpiicsaWordmark(subtitle = "Escritorio ${controller.platformLabel} · Versión 1.0.0")
             Text(
                 text = "Plataforma de convergencia entre equipos de escritorio Windows / GNU/Linux y dispositivos Android. " +
                     "Todos los derechos reservados al equipo desarrollador.",

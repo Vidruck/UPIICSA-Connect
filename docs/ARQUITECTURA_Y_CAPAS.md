@@ -205,12 +205,13 @@ Primer byte = etiqueta; textos UTF-8 con prefijo `u16`; booleanos estrictos 0/1;
 | `0x33` | Unidad NAL H.264 de la pantalla del ordenador: secuencia, ancho, alto, datos *(v2)* | 3 |
 | `0x34` | Orden de monitor secundario en ambos sentidos: activo, ancho, alto, fps, retorno táctil *(v2)* | 3 |
 | `0x41` | Bloque PCM 16 bits LE: flujo (1 Music Mode → canal 5, 2 micrófono → canal 4), secuencia `u32`, frecuencia `u32`, canales `u8` (1–2), muestras con prefijo `u32` (máx. 4 MiB) *(v2)* | 5 / 4 |
-| `0x50` | Saludo de enlace (dirección, nombre, PIN, versión de protocolo `u16`; actual: **2**) | 6 |
+| `0x50` | Saludo de enlace (dirección, nombre, PIN, versión de protocolo `u16`; actual: **3**) | 6 |
 | `0x51` | Compromiso de emparejamiento del teléfono: SHA-256 (32 bytes, prefijo `u32`) de su clave pública y su nonce *(v2)* | 6 |
 | `0x42` | Paquete Opus: flujo, secuencia, frecuencia, canales, datos *(v2)* | 5 / 4 |
 | `0x52` | Clave pública ECDH P-256 (X.509) y nonce de 16 bytes, ambos con prefijo `u32` *(v2)* | 6 |
 | `0x53` | Confirmación del PIN por el usuario *(v2, viaja cifrada)* | 6 |
 | `0x54` | Códecs que acepta el ordenador (H.264, Opus) *(v2)* | 6 |
+| `0x55` | Prueba de identidad persistente EC P-256 (`deviceId`, `deviceName`, clave X.509 y firma ECDSA sobre la transcripción; viaja cifrada) *(v3)* | 6 |
 | `0x60` | Latido con marca de tiempo | 6 |
 | `0x70` | Toque en la tablet: acción (0/1/2) y coordenadas normalizadas en diezmilésimas *(v2)* | 3 |
 | `0x7F` | Mensaje sellado AES-256-GCM (el resto de la carga es el cifrado del mensaje interior) *(v2)* | canal del mensaje interior |

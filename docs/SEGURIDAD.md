@@ -13,6 +13,7 @@ Cubre cómo se protegen las credenciales y claves (API keys, tokens, almacenes d
 | Almacén de firma del APK (`.jks`) y contraseñas | Sí | **GitHub Secrets**: `UPIICSA_ANDROID_KEYSTORE_B64`, `UPIICSA_KEYSTORE_PASSWORD`, `UPIICSA_KEY_ALIAS`, `UPIICSA_KEY_PASSWORD` | Nunca se versionan. `androidApp/build.gradle.kts` las lee de **variables de entorno** (`UPIICSA_KEYSTORE_PATH`, …) con `providers.environmentVariable`; sin ellas el APK de liberación local sale sin firmar en lugar de usar una clave por omisión. El flujo `release.yml` decodifica el almacén en `$RUNNER_TEMP`, lo borra al terminar y **se niega a publicar** si falta el secreto. |
 | `local.properties` (ruta del SDK) | Sí | Equipo de cada desarrollador | Excluido en `.gitignore`. |
 | Claves de emparejamiento ECDH P-256 *(IA-014)* | Sí (efímeras, una por sesión) | Memoria del proceso | Se generan con `SecureRandom` al conectar y se descartan al cerrar; nunca se escriben en disco ni viajan las privadas. El código SAS resultante solo se muestra en pantalla. |
+| Identidad persistente EC P-256 *(IA-017)* | Sí (una por instalación) | `AndroidKeyStore` (Android) / `identidad.properties` `0600` (escritorio) | Clave privada no exportable en Android; archivo restringido al propietario en POSIX. Se usa únicamente para firmar `IdentityProof` (`0x55`) dentro del canal ya cifrado AES-256-GCM y recordar equipos de confianza por huella SHA-256. |
 
 ### Reglas para el equipo
 1. Ningún secreto en el código, en `gradle.properties` ni en `build.gradle.kts`: solo variables de entorno o GitHub Secrets.
@@ -68,7 +69,7 @@ sequenceDiagram
 - **Por qué el compromiso:** el teléfono se compromete con su clave *antes* de ver la del ordenador; un intermediario no puede probar millones de claves para lograr que ambos equipos muestren el mismo código. Sin compromiso, la búsqueda de 10⁶ códigos sería factible en segundos.
 - **Seguridad que aporta:** si los usuarios confirman que ambos PIN coinciden, la probabilidad de que un intermediario pase inadvertido es 1 en 10⁶ por intento, y cada intento requiere que el usuario lo acepte.
 - **Fallas:** una clave inválida, un compromiso repetido o una clave que no coincide con su compromiso cierran el enlace con un motivo legible.
-- **Pendiente:** recordar equipos de confianza con una identidad por instalación en Android Keystore (requiere validación en dispositivo).
+- **Identidad persistente *(IA-017)*:** tras cifrar el canal con AES-256-GCM, cada extremo firma `IdentityProof` (`0x55`, rol + transcripción) con su clave EC P-256 persistente (`AndroidKeyStore` / `identidad.properties` `0600`). Los equipos cuya huella SHA-256 y clave pública ya están en el almacén de confianza se autentican automáticamente en reconexiones sin repetir la confirmación manual del PIN.
 
 ## 5. Cifrado del Canal *(IA-015)*
 

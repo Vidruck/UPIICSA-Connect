@@ -124,9 +124,15 @@ class TcpLinkSession(
     fun activeChannel(): FrameSocketChannel? = channel?.takeIf { it.isOpen }
 
     /**
-     * Cierra el canal con el teléfono manteniendo el servidor a la escucha.
+     * Cierra el canal con el teléfono manteniendo el servidor a la escucha; si [expected] no es nulo, evita cerrar un
+     * canal nuevo aceptado entretanto y cierra únicamente esa instancia obsoleta.
      */
-    fun closeChannel() {
+    @Synchronized
+    fun closeChannel(expected: FrameSocketChannel? = null) {
+        if (expected != null && channel !== expected) {
+            expected.close()
+            return
+        }
         channel?.close()
         channel = null
     }

@@ -145,6 +145,7 @@ Las capturas se generan de forma automática fuera de pantalla con `./gradlew :d
 | Vista | Captura | Comentario |
 | :--- | :--- | :--- |
 | **Inicio** (claro) | ![Inicio](capturas/escritorio/inicio-light.png) | Tarjeta principal verde UPIICSA con el teléfono enlazado, dirección y medio (USB prioridad 1); **PIN de 6 dígitos** que debe coincidir con el del teléfono; métricas de latencia, calidad, tramas y avisos pendientes; interruptores de los 5 servicios de continuidad; bitácora de actividad por categoría con su color. |
+| Inicio (sin teléfono) | ![Inicio sin teléfono](capturas/escritorio/inicio-sin-telefono-light.png) | Vista guía cuando aún no hay teléfono conectado en modo real por omisión: pasos rápidos para enlazar por cable USB o Wi-Fi y acceso directo a **Dispositivos** o al modo demostración (simulado). |
 | Inicio (oscuro) | ![Inicio oscuro](capturas/escritorio/inicio-dark.png) | Mismo contenido con la paleta oscura de alto contraste. |
 | **Dispositivos** | ![Dispositivos](capturas/escritorio/dispositivos-light.png) | Dirección de la conexión (Ordenador→Móvil / Móvil→Ordenador), medio preferido con rango de prioridad (USB 1º, Wi-Fi/Bluetooth 2º) y lista de teléfonos detectados con sus medios disponibles; solo uno puede estar conectado. |
 | **Avisos** | ![Avisos](capturas/escritorio/notificaciones-light.png) | Contadores de pendientes y resueltas, interruptor del espejo y tarjetas por notificación con **respuesta en línea** (solo si la app admite `RemoteInput`), **Marcar leída** y **Descartar**. |

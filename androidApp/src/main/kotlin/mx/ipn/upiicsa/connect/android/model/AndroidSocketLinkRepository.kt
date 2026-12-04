@@ -3,8 +3,12 @@ package mx.ipn.upiicsa.connect.android.model
 import android.os.Build
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
+import mx.ipn.upiicsa.connect.shared.link.DeviceIdentityProvider
 import mx.ipn.upiicsa.connect.shared.link.FrameSocketChannel
+import mx.ipn.upiicsa.connect.shared.link.IdentityProofCrypto
+import mx.ipn.upiicsa.connect.shared.link.IdentityRole
 import mx.ipn.upiicsa.connect.shared.link.PhonePairing
+import mx.ipn.upiicsa.connect.shared.link.TrustedPeerRepository
 import mx.ipn.upiicsa.connect.shared.link.UpiicsaLinkDefaults
 import mx.ipn.upiicsa.connect.shared.model.ConnectionDirection
 import mx.ipn.upiicsa.connect.shared.model.NotificationResolutionAction
@@ -24,14 +28,29 @@ import java.io.IOException
 sealed class DesktopLinkEvent {
 
     /**
-     * Saludo del ordenador con el PIN que también muestra su pantalla.
+     * Saludo del ordenador con el PIN y la dirección efectiva fijada para la sesión.
      */
-    data class Hello(val desktopName: String, val pairingPin: Int) : DesktopLinkEvent()
+    data class Hello(
+        val desktopName: String,
+        val pairingPin: Int,
+        val direction: ConnectionDirection = ConnectionDirection.DESKTOP_TO_MOBILE
+    ) : DesktopLinkEvent()
 
     /**
      * Emparejamiento ECDH concluido: `pairingPin` es el código SAS que también muestra el ordenador.
      */
     data class Paired(val pairingPin: Int) : DesktopLinkEvent()
+
+    /**
+     * Identidad persistente ECDSA verificada del ordenador conectado.
+     */
+    class PeerIdentityVerified(
+        val deviceId: String,
+        val deviceName: String,
+        val fingerprint: String,
+        val publicKey: ByteArray,
+        val alreadyTrusted: Boolean
+    ) : DesktopLinkEvent()
 
     /**
      * Unidad NAL H.264 de la pantalla del ordenador.
@@ -86,7 +105,9 @@ sealed class DesktopLinkEvent {
 class AndroidSocketLinkRepository(
     private val rustCore: RustCoreBridgeContract,
     private val host: String = LOOPBACK_HOST,
-    private val port: Int = UpiicsaLinkDefaults.TCP_PORT
+    private val port: Int = UpiicsaLinkDefaults.TCP_PORT,
+    private val identity: DeviceIdentityProvider? = null,
+    private val trustedPeers: TrustedPeerRepository? = null
 ) {
 
     @Volatile
@@ -94,6 +115,12 @@ class AndroidSocketLinkRepository(
 
     @Volatile
     private var pairing: PhonePairing? = null
+
+    @Volatile
+    private var sessionTranscript: ByteArray? = null
+
+    @Volatile
+    private var localDeviceName: String = Build.MODEL ?: "Android"
 
     /**
      * Códecs que el ordenador anunció en esta sesión (H.264 y Opus).
@@ -134,6 +161,8 @@ class AndroidSocketLinkRepository(
         disconnect()
         desktopCodecs = ChannelMessage.CodecSupport(h264 = false, opus = false)
         activeMedium = medium
+        sessionTranscript = null
+        localDeviceName = deviceName
         return try {
             val link = FrameSocketChannel.connect(targetHost, targetPort, rustCore, medium)
             channel = link
@@ -167,7 +196,7 @@ class AndroidSocketLinkRepository(
                 }
                 is ChannelMessage.HandshakeHello ->
                     if (message.protocolVersion == ChannelMessageCodec.PROTOCOL_VERSION) {
-                        emit(DesktopLinkEvent.Hello(message.deviceName, message.pairingPin))
+                        emit(DesktopLinkEvent.Hello(message.deviceName, message.pairingPin, message.direction))
                     } else {
                         closeReason = "Versión de protocolo incompatible (ordenador v${message.protocolVersion}, " +
                             "teléfono v${ChannelMessageCodec.PROTOCOL_VERSION}); actualice ambas apps"
@@ -190,7 +219,44 @@ class AndroidSocketLinkRepository(
                     } else {
                         sendQuietly(result.first)
                         link.enableEncryption(result.second.keys.phoneCipher())
+                        sessionTranscript = result.second.transcript
+                        if (identity != null) {
+                            sendQuietly(
+                                IdentityProofCrypto.buildProof(
+                                    identity = identity,
+                                    deviceName = localDeviceName,
+                                    transcript = result.second.transcript,
+                                    role = IdentityRole.PHONE
+                                )
+                            )
+                        }
                         emit(DesktopLinkEvent.Paired(result.second.pin))
+                    }
+                }
+                is ChannelMessage.IdentityProof -> {
+                    val transcript = sessionTranscript
+                    val verified = if (transcript != null && link.isEncrypted) {
+                        IdentityProofCrypto.verifyProof(message, transcript, IdentityRole.DESKTOP)
+                    } else {
+                        null
+                    }
+                    if (verified == null) {
+                        closeReason = "Identidad del ordenador inválida; posible suplantación"
+                        link.close()
+                    } else {
+                        val alreadyTrusted = trustedPeers?.isTrusted(verified.fingerprint, verified.publicKey) == true
+                        if (alreadyTrusted) {
+                            sendQuietly(ChannelMessage.PairingConfirm(true))
+                        }
+                        emit(
+                            DesktopLinkEvent.PeerIdentityVerified(
+                                deviceId = verified.deviceId,
+                                deviceName = verified.deviceName,
+                                fingerprint = verified.fingerprint,
+                                publicKey = verified.publicKey,
+                                alreadyTrusted = alreadyTrusted
+                            )
+                        )
                     }
                 }
                 is ChannelMessage.CodecSupport -> desktopCodecs = message

@@ -24,9 +24,9 @@ class SessionKeys(val phoneToDesktop: ByteArray, val desktopToPhone: ByteArray) 
 }
 
 /**
- * Resultado del emparejamiento: PIN SAS que comparan los usuarios y claves de la sesión.
+ * Resultado del emparejamiento: PIN SAS que comparan los usuarios, claves de la sesión y transcripción compartida.
  */
-class PairingOutcome(val pin: Int, val keys: SessionKeys)
+class PairingOutcome(val pin: Int, val keys: SessionKeys, val transcript: ByteArray = ByteArray(0))
 
 /**
  * HKDF-SHA256 (RFC 5869) mínimo para derivar las claves de sesión.

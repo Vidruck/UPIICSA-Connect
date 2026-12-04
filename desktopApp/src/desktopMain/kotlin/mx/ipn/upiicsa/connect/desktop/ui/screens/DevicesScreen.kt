@@ -17,6 +17,7 @@ import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Route
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.Tablet
 import androidx.compose.material3.Button
@@ -33,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import mx.ipn.upiicsa.connect.desktop.domain.DesktopSessionState
 import mx.ipn.upiicsa.connect.desktop.ui.DesktopPanelController
 import mx.ipn.upiicsa.connect.desktop.ui.DesktopPanelLocalState
+import mx.ipn.upiicsa.connect.desktop.ui.DesktopSection
 import mx.ipn.upiicsa.connect.desktop.ui.ScreenColumn
 import mx.ipn.upiicsa.connect.shared.model.ConnectionDirection
 import mx.ipn.upiicsa.connect.shared.model.RemoteDeviceDescriptor
@@ -98,8 +100,18 @@ fun DevicesScreen(
                 EmptyStatePlaceholder(
                     icon = Icons.Rounded.PhoneAndroid,
                     title = "No se encontraron dispositivos",
-                    message = "Conecta el teléfono por cable USB con depuración activada o en la misma red Wi-Fi."
+                    message = "Conecta el teléfono por cable USB con depuración activada, permite Wi-Fi en Ajustes para enlazar en la red local o activa el modo simulado de demostración."
                 )
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Button(onClick = controller::refreshDevices) {
+                        Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Text("  Buscar de nuevo")
+                    }
+                    OutlinedButton(onClick = { controller.selectSection(DesktopSection.AJUSTES) }) {
+                        Icon(Icons.Rounded.Settings, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Text("  Abrir Ajustes")
+                    }
+                }
             }
             local.devices.forEach { device ->
                 FilaDispositivo(

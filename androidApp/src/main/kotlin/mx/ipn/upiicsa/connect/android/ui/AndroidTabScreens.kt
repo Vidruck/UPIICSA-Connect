@@ -19,7 +19,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Cameraswitch
 import androidx.compose.material.icons.rounded.Computer
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Usb
+import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.DesktopWindows
 import androidx.compose.material.icons.rounded.History
@@ -124,7 +126,8 @@ fun EnlaceTab(
     onRealLinkToggle: (Boolean) -> Unit,
     onConfirmPairing: () -> Unit,
     onAddManualDesktop: (String) -> Unit,
-    onRetryPermission: (PermissionPurpose) -> Unit
+    onRetryPermission: (PermissionPurpose) -> Unit,
+    onRevokeTrustedPeer: (String) -> Unit = {}
 ) {
     val tokens = UpiicsaThemeTokens.extendedColors
     var manualAddress by rememberSaveable { mutableStateOf("") }
@@ -164,7 +167,13 @@ fun EnlaceTab(
                                 style = MaterialTheme.typography.labelLarge
                             )
                             PairingPinDisplay(pin = uiState.pairingPin)
-                            if (uiState.pairingVerified && !uiState.pairingConfirmedHere) {
+                            if (uiState.peerTrusted) {
+                                Text(
+                                    text = "Ordenador de confianza verificado (${uiState.peerFingerprintShort.orEmpty()})",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            } else if (uiState.pairingVerified && !uiState.pairingConfirmedHere) {
                                 Button(onClick = onConfirmPairing) { Text("El PIN coincide") }
                             } else if (uiState.pairingConfirmedHere) {
                                 Text(
@@ -204,6 +213,25 @@ fun EnlaceTab(
 
         if (uiState.useRealLink) {
             PermissionDeniedCard(uiState, PermissionPurpose.STATUS_NOTIFICATION, onRetryPermission)
+        }
+        if (uiState.useRealLink && uiState.connectedDesktop == null) {
+            SectionCard(
+                title = "Sin ordenador conectado",
+                subtitle = "Cómo enlazar ahora o explorar la app sin PC",
+                icon = Icons.Rounded.Laptop,
+                accent = tokens.info
+            ) {
+                Text(
+                    text = "1. Cable USB: abre UPIICSA-Connect en la PC, activa depuración USB y pulsa Conectar aquí.\n" +
+                        "2. Wi-Fi: habilita «Permitir conexión por Wi-Fi» en Ajustes de la PC o agrégala por IP abajo.\n" +
+                        "3. Si aún no tienes una PC lista, puedes cambiar al modo demostración.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                OutlinedButton(onClick = { onRealLinkToggle(false) }) {
+                    Text("Explorar modo demostración")
+                }
+            }
         }
         SectionCard(title = "Preferencias de enlace", subtitle = "USB siempre tiene prioridad automática", icon = Icons.Rounded.Route) {
             ServiceToggleRow(
@@ -310,6 +338,41 @@ fun EnlaceTab(
                 )
                 Button(onClick = { onAddManualDesktop(manualAddress) }, enabled = manualAddress.isNotBlank()) {
                     Text("Agregar ordenador")
+                }
+            }
+        }
+
+        SectionCard(
+            title = "Identidad y ordenadores de confianza",
+            subtitle = if (uiState.localFingerprintShort.isBlank()) "Identidad en AndroidKeyStore (EC P-256)" else "Huella local: ${uiState.localFingerprintShort}",
+            icon = Icons.Rounded.VerifiedUser
+        ) {
+            if (uiState.trustedPeers.isEmpty()) {
+                Text(
+                    text = "Sin ordenadores guardados todavía. Al confirmar el PIN la primera vez, el ordenador se recordará automáticamente.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            } else {
+                uiState.trustedPeers.forEach { peer ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(peer.deviceName, style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                text = "${peer.deviceId} · ${peer.fingerprint.take(16).uppercase().chunked(4).joinToString("-")}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        OutlinedButton(onClick = { onRevokeTrustedPeer(peer.fingerprint) }) {
+                            Icon(Icons.Rounded.DeleteOutline, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Text("  Olvidar")
+                        }
+                    }
                 }
             }
         }

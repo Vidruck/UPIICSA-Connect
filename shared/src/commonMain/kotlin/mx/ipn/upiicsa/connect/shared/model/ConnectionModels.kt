@@ -177,11 +177,21 @@ data class MediaTelemetry(
     val displayFramesSent: Long = 0
 )
 
-/**
- * Elemento del historial del portapapeles compartido indicando su origen (ordenador o teléfono).
- */
-data class ClipboardHistoryEntry(
-    val text: String,
-    val fromMobile: Boolean,
-    val epochMillis: Long
-)
+    /**
+     * Elemento del historial del portapapeles compartido indicando su origen (ordenador o teléfono).
+     */
+    data class ClipboardHistoryEntry(
+        val text: String,
+        val fromMobile: Boolean,
+        val epochMillis: Long
+    )
+
+    /**
+     * Dispositivo remoto autenticado cuya clave pública fue confirmada por el usuario y se recuerda entre sesiones.
+     */
+    data class TrustedPeerInfo(
+        val fingerprint: String,
+        val deviceId: String,
+        val deviceName: String,
+        val pairedAtMillis: Long
+    )

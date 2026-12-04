@@ -106,7 +106,8 @@ fun AndroidConnectionPanelScreen(viewModel: AndroidConnectionViewModel) {
                         onRealLinkToggle = viewModel::setRealLinkEnabled,
                         onConfirmPairing = viewModel::confirmPairing,
                         onAddManualDesktop = viewModel::addManualDesktop,
-                        onRetryPermission = viewModel::retryPermissions
+                        onRetryPermission = viewModel::retryPermissions,
+                        onRevokeTrustedPeer = viewModel::revokeTrustedPeer
                     )
                     AndroidTab.AVISOS -> AvisosTab(
                         uiState = uiState,

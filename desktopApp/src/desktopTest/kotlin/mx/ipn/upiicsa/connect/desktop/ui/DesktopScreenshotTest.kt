@@ -10,9 +10,11 @@ import kotlinx.coroutines.runBlocking
 import mx.ipn.upiicsa.connect.desktop.adapters.os.OsAdapterFactory
 import mx.ipn.upiicsa.connect.desktop.adapters.os.linux.LinuxPipeWireAudioSinkAdapter
 import mx.ipn.upiicsa.connect.desktop.adapters.simulation.DummyPhoneEventStreamAdapter
+import mx.ipn.upiicsa.connect.desktop.adapters.transport.DesktopLinkMode
 import mx.ipn.upiicsa.connect.desktop.adapters.transport.MultiChannelTransportAdapter
 import mx.ipn.upiicsa.connect.desktop.application.DesktopConnectionService
 import mx.ipn.upiicsa.connect.desktop.domain.DesktopSessionAggregate
+import mx.ipn.upiicsa.connect.desktop.ports.inbound.LinkModeInfo
 import mx.ipn.upiicsa.connect.shared.model.ConnectionDirection
 import mx.ipn.upiicsa.connect.shared.model.DesktopOsPlatform
 import mx.ipn.upiicsa.connect.shared.model.NotificationResolutionAction
@@ -85,5 +87,38 @@ class DesktopScreenshotTest {
                 assertTrue(file.length() > 10_000, "Captura vacía: ${file.name}")
             }
         }
+        capturaSinTelefono()
+    }
+
+    /**
+     * Genera la captura de inicio cuando el enlace real está activo pero no hay teléfono conectado.
+     */
+    private fun capturaSinTelefono() {
+        val bundle = OsAdapterFactory.createPortBundle(DesktopOsPlatform.GNU_LINUX)
+        val idleService = DesktopConnectionService(
+            aggregate = DesktopSessionAggregate(),
+            rustCore = DummyRustCoreBridge(),
+            transportPort = MultiChannelTransportAdapter(DummyRustCoreBridge(), discoveryDelayMs = 0L),
+            notificationPort = bundle.notificationPort,
+            clipboardPort = bundle.clipboardPort,
+            virtualDisplayPort = bundle.virtualDisplayPort,
+            virtualCameraMicPort = bundle.virtualCameraMicPort,
+            audioSinkPort = LinuxPipeWireAudioSinkAdapter(),
+            phoneEventPort = DummyPhoneEventStreamAdapter(tickMillis = 0L),
+            linkMode = LinkModeInfo(label = DesktopLinkMode.REAL_TCP.displayLabel, realActive = true, wifiActive = false)
+        )
+        val controller = DesktopPanelController(idleService, CoroutineScope(Dispatchers.Unconfined), "GNU/LINUX")
+        controller.setThemePreference(ThemePreference.LIGHT)
+        controller.selectSection(DesktopSection.INICIO)
+        val scene = ImageComposeScene(width = 1320, height = 860, density = Density(1f)) {
+            DesktopControlPanelScreen(controller)
+        }
+        scene.render(0L)
+        val image = scene.render(1_000_000_000L)
+        val png = image.encodeToData(EncodedImageFormat.PNG) ?: error("No se pudo codificar PNG")
+        val file = File(outputDir, "inicio-sin-telefono-light.png")
+        file.writeBytes(png.bytes)
+        scene.close()
+        assertTrue(file.length() > 10_000, "Captura vacía: ${file.name}")
     }
 }

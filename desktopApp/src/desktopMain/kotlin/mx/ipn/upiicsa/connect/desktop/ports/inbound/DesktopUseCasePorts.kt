@@ -9,6 +9,7 @@ import mx.ipn.upiicsa.connect.shared.model.PhoneNotificationItem
 import mx.ipn.upiicsa.connect.shared.model.RemoteDeviceDescriptor
 import mx.ipn.upiicsa.connect.shared.model.SecondaryDisplayConfig
 import mx.ipn.upiicsa.connect.shared.model.TransportType
+import mx.ipn.upiicsa.connect.shared.model.TrustedPeerInfo
 
 /**
  * Puerto de entrada para descubrir, enlazar y desconectar dispositivos Android desde el ordenador o aceptar conexiones entrantes.
@@ -131,12 +132,14 @@ data class CoreRuntimeInfo(
     val nativeBacked: Boolean,
     val linkModeLabel: String,
     val linkMode: LinkModeInfo = LinkModeInfo(),
-    val realLinkPreferred: Boolean = false,
-    val wifiAllowed: Boolean = false
+    val realLinkPreferred: Boolean = true,
+    val wifiAllowed: Boolean = false,
+    val localFingerprintShort: String = "",
+    val trustedPeers: List<TrustedPeerInfo> = emptyList()
 )
 
 /**
- * Modo de enlace con el que arrancó el escritorio.
+ * Modo de enlace con el teléfono.
  */
 data class LinkModeInfo(
     val label: String = "Simulado (teléfono virtual)",
@@ -156,9 +159,19 @@ interface SessionObservationUseCase {
     val sessionState: StateFlow<DesktopSessionState>
 
     /**
+     * Último cuadro JPEG recibido de la cámara del teléfono para vista previa en vivo (`null` si no hay cuadro).
+     */
+    val cameraPreviewJpeg: StateFlow<ByteArray?>
+
+    /**
      * Describe el núcleo nativo activo.
      */
     fun coreRuntimeInfo(): CoreRuntimeInfo
+
+    /**
+     * Elimina un equipo de confianza por su huella criptográfica y retorna la información actualizada.
+     */
+    fun revokeTrustedPeer(fingerprint: String): CoreRuntimeInfo
 
     /**
      * Guarda si el escritorio debe iniciar con el enlace real; se aplica al reiniciar la app.

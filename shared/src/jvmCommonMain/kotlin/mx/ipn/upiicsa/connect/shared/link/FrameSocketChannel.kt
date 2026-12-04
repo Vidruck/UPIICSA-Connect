@@ -5,7 +5,6 @@ import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
-import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -139,8 +138,8 @@ class FrameSocketChannel(
      */
     fun incoming(): Flow<ChannelMessage> = flow {
         coroutineScope {
-            // [DECISIÓN TÉCNICA]: El vigilante cierra el socket al cancelarse el ámbito para desbloquear `read`; sin él, el hilo quedaría bloqueado hasta que el par cerrara.
-            val watcher = launch {
+            // [DECISIÓN TÉCNICA]: El vigilante cierra el socket en IO al cancelarse el ámbito para desbloquear `read` incluso sobre recolectores de un solo hilo; sin él, el hilo quedaría bloqueado hasta que el par cerrara.
+            val watcher = launch(Dispatchers.IO) {
                 try {
                     awaitCancellation()
                 } finally {
@@ -151,10 +150,13 @@ class FrameSocketChannel(
             val reassembler = FrameReassembler(rustCore)
             val chunk = ByteArray(READ_CHUNK_BYTES)
             while (true) {
-                val read = try {
-                    input.read(chunk)
-                } catch (error: IOException) {
-                    -1
+                // [DECISIÓN TÉCNICA]: Solo `input.read` salta a Dispatchers.IO en lugar de usar `.flowOn(Dispatchers.IO)`, porque `.flowOn` interpone un búfer y puede intentar descifrar `Sealed(IdentityProof)` antes de que el recolector ejecute `enableEncryption` al recibir `PairingKey`.
+                val read = withContext(Dispatchers.IO) {
+                    try {
+                        input.read(chunk)
+                    } catch (error: IOException) {
+                        -1
+                    }
                 }
                 if (read < 0) {
                     break
@@ -176,7 +178,7 @@ class FrameSocketChannel(
             }
             watcher.cancel()
         }
-    }.flowOn(Dispatchers.IO)
+    }
 
     /**
      * Descifra un mensaje sellado o valida uno en claro: tras el primer mensaje sellado del otro extremo solo se aceptan

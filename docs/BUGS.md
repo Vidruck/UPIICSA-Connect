@@ -29,8 +29,8 @@ Bugs encontrados en la primera prueba con un teléfono físico (2026-12-03, inte
 | B-15 | Media | Escritorio | `ffmpeg` queda huérfano al detener el monitor secundario | Corregido y verificado |
 | B-16 | Media | Android | Por Wi-Fi se pierden las notificaciones publicadas antes de confirmar el PIN | Corregido y verificado |
 | B-17 | Baja | Android | La notificación de estado dice «cable USB» en una conexión Wi-Fi | Corregido y verificado |
-| B-18 | Baja | Ambos | Cada equipo muestra su propia «Dirección de la conexión» y pueden no coincidir | Abierto |
-| B-19 | Baja | Escritorio | La vista previa de la cámara en el escritorio es simulada aunque lleguen cuadros reales | Abierto (mejora) |
+| B-18 | Baja | Ambos | Cada equipo muestra su propia «Dirección de la conexión» y pueden no coincidir | Corregido (prueba JVM) |
+| B-19 | Baja | Escritorio | La vista previa de la cámara en el escritorio es simulada aunque lleguen cuadros reales | Corregido (prueba JVM) |
 
 ---
 
@@ -122,11 +122,17 @@ Bugs encontrados en la primera prueba con un teléfono físico (2026-12-03, inte
 ### B-17 — Notificación de estado con medio incorrecto *(Baja, Android)*
 - **Corrección:** el texto usa el medio activo («PIN verificado 094 951 · Wi-Fi»).
 
-### B-18 — Dirección de la conexión distinta en cada equipo *(Baja, abierto)*
-- **Observado:** el escritorio mostraba «Ordenador → Móvil» y el teléfono «Móvil → Ordenador» en la misma sesión. Es informativo (cada equipo guarda su preferencia), pero confunde. **Propuesta:** que la dirección la fije quien inicia y se comunique en el saludo.
+### B-18 — Dirección de la conexión distinta en cada equipo *(Baja, corregido)*
+- **Observado:** el escritorio mostraba «Ordenador → Móvil» y el teléfono «Móvil → Ordenador» en la misma sesión.
+- **Causa:** ambos equipos enviaban su preferencia en `HandshakeHello`, pero Android ignoraba el campo recibido del ordenador.
+- **Corrección:** `AndroidSocketLinkRepository` expone `direction` en `DesktopLinkEvent.Hello` y `AndroidConnectionViewModel` alinea `uiState.direction` al recibir el saludo del ordenador.
+- **Prueba de regresión:** `AndroidConnectionViewModelRealTest`.
 
-### B-19 — Vista previa de la cámara simulada en el escritorio *(Baja, abierto, mejora)*
-- **Observado:** el escritorio recibe los cuadros reales (contador en aumento) pero su vista previa sigue siendo la ilustración. **Propuesta:** decodificar el último JPEG (o un cuadro clave H.264) para mostrarlo.
+### B-19 — Vista previa de la cámara simulada en el escritorio *(Baja, corregido)*
+- **Observado:** el escritorio recibía los cuadros reales (contador en aumento) pero su vista previa seguía siendo la ilustración.
+- **Causa:** `DesktopConnectionService` enviaba las tramas al adaptador virtual del S.O. sin exponer el último JPEG a la interfaz.
+- **Corrección:** `SessionObservationUseCase` expone `cameraPreviewJpeg: StateFlow<ByteArray?>` (actualizado a ~12 fps para cuadros JPEG válidos) y `MediaScreen` lo decodifica con Skia sobre Compose Desktop manteniendo el respaldo simulado cuando corresponde.
+- **Prueba de regresión:** `DesktopConnectionServiceTest`.
 
 ---
 

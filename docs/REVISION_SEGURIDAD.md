@@ -52,7 +52,7 @@ Revisión del diseño y del código de la versión en `dev` (IA-015, 2026-12-02)
 | 1 | El texto de la pantalla de portapapeles del escritorio afirmaba un canal cifrado cuando aún no lo era. | Baja (engañoso) | Corregido en IA-014; desde IA-015 el canal sí se cifra tras el emparejamiento. |
 | 2 | Por USB los datos pueden fluir antes de que el usuario compare el PIN. | Baja | Aceptado: el túnel requiere depuración USB autorizada en el teléfono para ese ordenador; el PIN se muestra igualmente. Por Wi-Fi la confirmación es obligatoria. |
 | 3 | El modo simulado usa un PIN CRC32 no criptográfico. | Informativo | Solo en el simulador; el enlace real lo reemplaza por el SAS verificado. |
-| 4 | Sin persistencia de equipos de confianza: cada sesión exige comparar el PIN. | Informativo | Diseño intencional hasta validar Android Keystore en dispositivo. |
+| 4 | Sin persistencia de equipos de confianza: cada sesión exige comparar el PIN. | Informativo | **Resuelto en IA-017:** identidad EC P-256 en `AndroidKeyStore` / `FileDesktopIdentityAdapter` (`0600`) con prueba `IdentityProof` (`0x55`) cifrada y almacén de confianza con opción «Olvidar». |
 | 5 | `libopus`, `ffmpeg` y `xdotool` son dependencias del sistema no verificadas por la app. | Baja | Se usan solo si el usuario las instaló (gestor de paquetes del sistema); sin ellas se degrada a PCM/JPEG/simulado. |
 | 6 | El APK de liberación con R8 no se ha probado en dispositivo. | Media (funcional) | Reglas `keep` del puente JNI verificadas en `mapping.txt`; prueba de humo en la lista de verificación. |
 

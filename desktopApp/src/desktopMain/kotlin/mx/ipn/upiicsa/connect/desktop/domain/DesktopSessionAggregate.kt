@@ -25,6 +25,9 @@ data class DesktopSessionState(
     val pairingConfirmedHere: Boolean = false,
     val pairingConfirmedByPhone: Boolean = false,
     val requiresPinConfirmation: Boolean = false,
+    val peerTrusted: Boolean = false,
+    val peerFingerprintShort: String? = null,
+    val peerDeviceId: String? = null,
     val featureToggles: LinkFeatureToggles = LinkFeatureToggles(),
     val notifications: List<PhoneNotificationItem> = emptyList(),
     val sharedClipboardText: String = "",
@@ -32,6 +35,7 @@ data class DesktopSessionState(
     val linkTelemetry: LinkTelemetry = LinkTelemetry(),
     val mediaTelemetry: MediaTelemetry = MediaTelemetry(),
     val frameTick: Long = 0L,
+    val sessionEpoch: Long = 0L,
     val activityLog: List<ActivityLogEntry> = emptyList(),
     val statusMessage: String = "Listo para enlazar dispositivo Android"
 ) {
@@ -106,6 +110,7 @@ class DesktopSessionAggregate(
         val selectedTransport = selectEffectiveTransport(device.availableTransports, requestedTransport)
         currentState = currentState.copy(
             status = ConnectionStatus.CONNECTED,
+            sessionEpoch = currentState.sessionEpoch + 1,
             direction = direction,
             activeDevice = device,
             activeTransport = selectedTransport,
@@ -114,6 +119,9 @@ class DesktopSessionAggregate(
             pairingConfirmedHere = false,
             pairingConfirmedByPhone = false,
             requiresPinConfirmation = requiresPinConfirmation,
+            peerTrusted = false,
+            peerFingerprintShort = null,
+            peerDeviceId = null,
             linkTelemetry = LinkTelemetry(),
             mediaTelemetry = MediaTelemetry(),
             statusMessage = "Conectado con ${device.deviceName} vía ${selectedTransport.displayLabel}"
@@ -134,6 +142,25 @@ class DesktopSessionAggregate(
      */
     fun confirmPairingBy(here: Boolean): DesktopSessionState {
         currentState = if (here) currentState.copy(pairingConfirmedHere = true) else currentState.copy(pairingConfirmedByPhone = true)
+        return currentState
+    }
+
+    /**
+     * Registra la identidad persistente verificada del teléfono y, si ya es de confianza, confirma el emparejamiento.
+     */
+    fun markPeerTrusted(fingerprintShort: String, deviceId: String, autoConfirm: Boolean): DesktopSessionState {
+        currentState = currentState.copy(
+            peerFingerprintShort = fingerprintShort,
+            peerDeviceId = deviceId,
+            peerTrusted = autoConfirm,
+            pairingConfirmedHere = currentState.pairingConfirmedHere || autoConfirm,
+            pairingConfirmedByPhone = currentState.pairingConfirmedByPhone || autoConfirm,
+            statusMessage = if (autoConfirm) {
+                "Equipo de confianza verificado (${currentState.activeDevice?.deviceName ?: deviceId})"
+            } else {
+                currentState.statusMessage
+            }
+        )
         return currentState
     }
 
@@ -165,6 +192,9 @@ class DesktopSessionAggregate(
             pairingVerified = false,
             pairingConfirmedHere = false,
             pairingConfirmedByPhone = false,
+            peerTrusted = false,
+            peerFingerprintShort = null,
+            peerDeviceId = null,
             featureToggles = currentState.featureToggles.copy(
                 secondaryDisplay = currentState.featureToggles.secondaryDisplay.copy(enabled = false),
                 remoteCameraMic = currentState.featureToggles.remoteCameraMic.copy(

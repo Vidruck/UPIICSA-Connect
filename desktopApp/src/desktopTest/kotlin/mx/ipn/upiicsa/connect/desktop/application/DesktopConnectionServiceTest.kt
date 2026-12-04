@@ -268,6 +268,7 @@ class DesktopConnectionServiceTest {
      * Verifica que lo copiado en la PC durante la sesión llegue al teléfono, sin reenviar lo copiado antes de conectar
      * ni el texto recibido desde el teléfono.
      */
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     @Test
     fun vigilanciaDelPortapapelesEnviaSoloCopiasNuevas() = runTest {
         os.clipboard = "copiado antes de conectar"
@@ -293,6 +294,7 @@ class DesktopConnectionServiceTest {
      * Regresión del bug B-03 (eco del portapapeles): el texto recibido del teléfono no se devuelve aunque la vigilancia
      * lo lea del portapapeles después de que la sesión ya cambió de texto.
      */
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     @Test
     fun textoDelTelefonoNoRegresaComoEco() = runTest {
         service.connectToDevice(TELEFONO_USB, null, ConnectionDirection.DESKTOP_TO_MOBILE)
@@ -308,6 +310,26 @@ class DesktopConnectionServiceTest {
             .filterIsInstance<ChannelMessage.ClipboardText>()
             .map { it.text }
         assertEquals(listOf("texto posterior de la PC"), enviados)
+    }
+
+    /**
+     * Regresión de B-19: expone cuadros JPEG válidos en `cameraPreviewJpeg` y limpia al apagar la cámara o desconectar.
+     */
+    @Test
+    fun vistaPreviaDeCamaraPublicaJpegYSeLimpiaAlApagar() = runTest {
+        service.connectToDevice(TELEFONO_USB, null, ConnectionDirection.DESKTOP_TO_MOBILE)
+        assertNull(service.cameraPreviewJpeg.value)
+
+        service.toggleVirtualCameraAndMic(enableCamera = true, enableMicrophone = false, useBackCamera = false)
+        service.processPhoneEvent(PhoneEvent.CameraFrame(1, byteArrayOf(0x01, 0x02, 0x03)))
+        assertNull(service.cameraPreviewJpeg.value)
+
+        val jpeg = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xD9.toByte())
+        service.processPhoneEvent(PhoneEvent.CameraFrame(2, jpeg))
+        assertEquals(jpeg.toList(), service.cameraPreviewJpeg.value?.toList())
+
+        service.toggleVirtualCameraAndMic(enableCamera = false, enableMicrophone = false, useBackCamera = false)
+        assertNull(service.cameraPreviewJpeg.value)
     }
 
     private companion object {

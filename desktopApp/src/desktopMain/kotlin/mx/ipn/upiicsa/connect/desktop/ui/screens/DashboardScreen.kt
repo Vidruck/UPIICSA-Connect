@@ -13,24 +13,32 @@ import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.LinkOff
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.PhoneAndroid
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SignalCellularAlt
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import mx.ipn.upiicsa.connect.desktop.domain.DesktopSessionState
+import mx.ipn.upiicsa.connect.desktop.ports.inbound.CoreRuntimeInfo
 import mx.ipn.upiicsa.connect.desktop.ui.DesktopPanelController
 import mx.ipn.upiicsa.connect.desktop.ui.DesktopPanelLocalState
 import mx.ipn.upiicsa.connect.desktop.ui.DesktopSection
@@ -59,8 +67,13 @@ fun DashboardScreen(
 ) {
     val connected = session.status == ConnectionStatus.CONNECTED
     val tokens = UpiicsaThemeTokens.extendedColors
+    val core by controller.coreInfo.collectAsState()
     ScreenColumn {
         TarjetaHeroeSesion(controller, session)
+
+        if (session.activeDevice == null) {
+            TarjetaGuiaSinTelefono(controller, core, local)
+        }
 
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             MetricTile(
@@ -250,7 +263,13 @@ private fun TarjetaHeroeSesion(controller: DesktopPanelController, session: Desk
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                        if (session.pairingVerified && !session.pairingConfirmedHere) {
+                        if (session.peerTrusted) {
+                            Text(
+                                text = "Equipo de confianza verificado (${session.peerFingerprintShort.orEmpty()})",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        } else if (session.pairingVerified && !session.pairingConfirmedHere) {
                             Button(onClick = controller::confirmPairing) { Text("El PIN coincide") }
                         } else if (session.pairingConfirmedHere) {
                             Text(
@@ -261,6 +280,62 @@ private fun TarjetaHeroeSesion(controller: DesktopPanelController, session: Desk
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+/**
+ * Vista guía cuando aún no hay un teléfono conectado: explica los pasos reales y permite buscar o cambiar a demo.
+ */
+@Composable
+private fun TarjetaGuiaSinTelefono(
+    controller: DesktopPanelController,
+    core: CoreRuntimeInfo,
+    local: DesktopPanelLocalState
+) {
+    val tokens = UpiicsaThemeTokens.extendedColors
+    val wifiState = if (core.linkMode.wifiActive) "Wi-Fi LAN activo (puerto 47801)" else "Wi-Fi apagado (actívalo en Ajustes)"
+    val foundSummary = if (local.isDiscovering) {
+        "Buscando teléfonos disponibles…"
+    } else if (local.devices.isEmpty()) {
+        "Sin teléfonos detectados todavía"
+    } else {
+        "${local.devices.size} dispositivo(s) listo(s) en Dispositivos"
+    }
+    SectionCard(
+        title = "Esperando conexión con tu teléfono",
+        subtitle = "Modo activo: ${core.linkMode.label} · $wifiState · $foundSummary",
+        icon = Icons.Rounded.PhoneAndroid,
+        accent = tokens.info
+    ) {
+        Text(
+            text = "1. Cable USB: conecta el teléfono con depuración USB activada y pulsa «Buscar teléfono».\n" +
+                "2. Red Wi-Fi: habilita «Permitir conexión por Wi-Fi» en Ajustes y enlaza desde la app móvil.\n" +
+                "3. Primera vez: confirma el código de 6 dígitos en ambos equipos; después se recordará automáticamente.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        if (core.localFingerprintShort.isNotBlank()) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Rounded.VerifiedUser, contentDescription = null, tint = tokens.success)
+                Text(
+                    text = "Identidad de este ordenador: ${core.localFingerprintShort} (${core.trustedPeers.size} confiable(s))",
+                    style = MaterialTheme.typography.labelLarge
+                )
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Button(onClick = {
+                controller.refreshDevices()
+                controller.selectSection(DesktopSection.DISPOSITIVOS)
+            }) {
+                Icon(Icons.Rounded.Refresh, contentDescription = null)
+                Text("  Buscar teléfono")
+            }
+            OutlinedButton(onClick = { controller.selectSection(DesktopSection.AJUSTES) }) {
+                Icon(Icons.Rounded.Settings, contentDescription = null)
+                Text(if (core.linkMode.realActive) "  Ajustes / Modo simulado" else "  Abrir Ajustes")
             }
         }
     }

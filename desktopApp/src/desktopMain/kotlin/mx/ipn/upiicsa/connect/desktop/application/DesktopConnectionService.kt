@@ -17,6 +17,7 @@ import mx.ipn.upiicsa.connect.desktop.domain.PhoneEvent
 import mx.ipn.upiicsa.connect.desktop.ports.inbound.CoreRuntimeInfo
 import mx.ipn.upiicsa.connect.desktop.ports.inbound.DesktopUseCases
 import mx.ipn.upiicsa.connect.desktop.ports.inbound.LinkModeInfo
+import mx.ipn.upiicsa.connect.desktop.ports.outbound.DesktopIdentityOutboundPort
 import mx.ipn.upiicsa.connect.desktop.ports.outbound.DesktopPreferencesOutboundPort
 import mx.ipn.upiicsa.connect.desktop.ports.outbound.DeviceTransportOutboundPort
 import mx.ipn.upiicsa.connect.desktop.ports.outbound.OsAudioSinkOutboundPort
@@ -33,6 +34,8 @@ import mx.ipn.upiicsa.connect.shared.model.PhoneNotificationItem
 import mx.ipn.upiicsa.connect.shared.model.RemoteDeviceDescriptor
 import mx.ipn.upiicsa.connect.shared.model.SecondaryDisplayConfig
 import mx.ipn.upiicsa.connect.shared.model.TransportType
+import mx.ipn.upiicsa.connect.shared.model.TrustedPeerInfo
+import mx.ipn.upiicsa.connect.shared.link.IdentityProofCrypto
 import mx.ipn.upiicsa.connect.shared.protocol.ChannelMessage
 import mx.ipn.upiicsa.connect.shared.protocol.ChannelMessageCodec
 import mx.ipn.upiicsa.connect.shared.protocol.ContentOrigin
@@ -57,14 +60,17 @@ class DesktopConnectionService(
     private val localDeviceId: String = "pc-upiicsa-escritorio",
     private val linkMode: LinkModeInfo = LinkModeInfo(),
     private val preferencesPort: DesktopPreferencesOutboundPort? = null,
+    private val identityPort: DesktopIdentityOutboundPort? = null,
     private val clock: () -> Long = System::currentTimeMillis,
     private val clipboardPollIntervalMs: Long = 1_000L
 ) : DesktopUseCases {
 
     private val mutex = Mutex()
     private val mutableSessionState = MutableStateFlow(aggregate.snapshot())
+    private val mutableCameraPreviewJpeg = MutableStateFlow<ByteArray?>(null)
 
     override val sessionState: StateFlow<DesktopSessionState> = mutableSessionState.asStateFlow()
+    override val cameraPreviewJpeg: StateFlow<ByteArray?> = mutableCameraPreviewJpeg.asStateFlow()
 
     @Volatile
     private var lastClipboardFromPhone: String? = null
@@ -72,6 +78,10 @@ class DesktopConnectionService(
     @Volatile
     private var connectAttempt = 0
 
+    @Volatile
+    private var pendingPeerIdentity: PhoneEvent.PeerIdentityVerified? = null
+
+    private var lastPreviewUpdateMs = 0L
     private var pendingDisplayFrames = 0L
 
     /**
@@ -84,8 +94,18 @@ class DesktopConnectionService(
             linkModeLabel = linkMode.label,
             linkMode = linkMode,
             realLinkPreferred = preferencesPort?.isRealLinkPreferred() ?: linkMode.realActive,
-            wifiAllowed = preferencesPort?.isWifiLinkAllowed() ?: linkMode.wifiActive
+            wifiAllowed = preferencesPort?.isWifiLinkAllowed() ?: linkMode.wifiActive,
+            localFingerprintShort = identityPort?.localIdentity()?.shortFingerprint.orEmpty(),
+            trustedPeers = identityPort?.trustedPeers()?.listTrusted().orEmpty()
         )
+
+    /**
+     * Olvida un teléfono de confianza por su huella criptográfica y devuelve el estado actualizado.
+     */
+    override fun revokeTrustedPeer(fingerprint: String): CoreRuntimeInfo {
+        identityPort?.trustedPeers()?.revoke(fingerprint)
+        return coreRuntimeInfo()
+    }
 
     /**
      * Guarda el permiso de conexiones por Wi-Fi.
@@ -133,6 +153,8 @@ class DesktopConnectionService(
             ?: TransportType.USB_CABLE
 
         val attempt = synchronized(this) { ++connectAttempt }
+        pendingPeerIdentity = null
+        mutableCameraPreviewJpeg.value = null
         mutate { markConnecting("Esperando a ${device.deviceName} por ${chosenTransport.shortLabel}…") }
         if (!transportPort.connect(device, chosenTransport, direction)) {
             if (attempt != connectAttempt) {
@@ -169,6 +191,8 @@ class DesktopConnectionService(
         virtualCameraMicPort.enableVirtualDevices(enableCamera = false, enableMicrophone = false)
         audioSinkPort.closeMusicModeSink()
         transportPort.disconnect()
+        pendingPeerIdentity = null
+        mutableCameraPreviewJpeg.value = null
         return mutate {
             terminateConnection()
             log(clock(), ActivityCategory.CONNECTION, "Sesión finalizada y periféricos virtuales liberados")
@@ -192,10 +216,11 @@ class DesktopConnectionService(
      */
     override suspend fun confirmPairing(): DesktopSessionState {
         sendMessage(ChannelMessage.PairingConfirm(true))
-        return mutate {
+        val updated = mutate {
             confirmPairingBy(here = true)
             log(clock(), ActivityCategory.CONNECTION, "PIN confirmado en el ordenador")
         }
+        return persistTrustedPeerIfConfirmed(updated)
     }
 
     /**
@@ -327,6 +352,9 @@ class DesktopConnectionService(
                     )
                 )
             }
+            if (!enableCamera) {
+                mutableCameraPreviewJpeg.value = null
+            }
             if (!enableMicrophone) {
                 updateMediaTelemetry { it.copy(microphoneLevel = 0f) }
             }
@@ -449,6 +477,11 @@ class DesktopConnectionService(
                     return current
                 }
                 virtualCameraMicPort.pushVideoFrame(event.encodedFrame)
+                val now = clock()
+                if (isJpegFrame(event.encodedFrame) && now - lastPreviewUpdateMs >= PREVIEW_MIN_INTERVAL_MS) {
+                    lastPreviewUpdateMs = now
+                    mutableCameraPreviewJpeg.value = event.encodedFrame
+                }
                 mutate {
                     updateLinkTelemetry { it.copy(framesReceived = it.framesReceived + 1) }
                     updateMediaTelemetry { it.copy(cameraFramesReceived = it.cameraFramesReceived + 1) }
@@ -498,10 +531,14 @@ class DesktopConnectionService(
                 }
                 current
             }
-            is PhoneEvent.PhoneConfirmedPairing -> mutate {
-                confirmPairingBy(here = false)
-                log(clock(), ActivityCategory.CONNECTION, "PIN confirmado en el teléfono")
+            is PhoneEvent.PhoneConfirmedPairing -> {
+                val updated = mutate {
+                    confirmPairingBy(here = false)
+                    log(clock(), ActivityCategory.CONNECTION, "PIN confirmado en el teléfono")
+                }
+                persistTrustedPeerIfConfirmed(updated)
             }
+            is PhoneEvent.PeerIdentityVerified -> handlePeerIdentityVerified(event)
             is PhoneEvent.PhoneMusicModeChanged ->
                 if (toggles.musicMode.enabled == event.enabled) {
                     current
@@ -529,9 +566,9 @@ class DesktopConnectionService(
     @OptIn(ExperimentalCoroutinesApi::class)
     override suspend fun runPhoneEventLoop() {
         sessionState
-            .map { it.activeDevice to it.activeTransport }
+            .map { Triple(it.activeDevice, it.activeTransport, it.sessionEpoch) }
             .distinctUntilChanged()
-            .flatMapLatest { (device, transport) ->
+            .flatMapLatest { (device, transport, _) ->
                 if (device == null || transport == null) emptyFlow() else phoneEventPort.events(device, transport)
             }
             .collect { event -> processPhoneEvent(event) }
@@ -617,6 +654,61 @@ class DesktopConnectionService(
     }
 
     /**
+     * Registra la identidad verificada del teléfono; si ya es de confianza, confirma el emparejamiento sin pedir PIN.
+     */
+    private suspend fun handlePeerIdentityVerified(event: PhoneEvent.PeerIdentityVerified): DesktopSessionState {
+        pendingPeerIdentity = event
+        val shortFp = IdentityProofCrypto.formatShortFingerprint(event.fingerprint)
+        val updated = mutate {
+            markPeerTrusted(shortFp, event.deviceId, autoConfirm = event.alreadyTrusted)
+            log(
+                clock(),
+                ActivityCategory.CONNECTION,
+                if (event.alreadyTrusted) {
+                    "Equipo de confianza verificado (${event.deviceName} · $shortFp)"
+                } else {
+                    "Identidad del teléfono verificada ($shortFp)"
+                }
+            )
+        }
+        return if (event.alreadyTrusted) updated else persistTrustedPeerIfConfirmed(updated)
+    }
+
+    /**
+     * Guarda el teléfono en el almacén persistente una vez que ambos extremos confirmaron el PIN SAS.
+     */
+    private suspend fun persistTrustedPeerIfConfirmed(state: DesktopSessionState): DesktopSessionState {
+        val peer = pendingPeerIdentity ?: return state
+        val store = identityPort?.trustedPeers() ?: return state
+        if (!state.pairingConfirmedHere || !state.pairingConfirmedByPhone || state.peerTrusted) {
+            return state
+        }
+        val saved = store.trust(
+            TrustedPeerInfo(
+                fingerprint = peer.fingerprint,
+                deviceId = peer.deviceId,
+                deviceName = state.activeDevice?.deviceName ?: peer.deviceName,
+                pairedAtMillis = clock()
+            ),
+            peer.publicKey
+        )
+        if (!saved) {
+            return state
+        }
+        val shortFp = IdentityProofCrypto.formatShortFingerprint(peer.fingerprint)
+        return mutate {
+            markPeerTrusted(shortFp, peer.deviceId, autoConfirm = true)
+            log(clock(), ActivityCategory.CONNECTION, "Teléfono guardado como equipo de confianza ($shortFp)")
+        }
+    }
+
+    /**
+     * Comprueba si el arreglo comienza con los bytes SOI de una imagen JPEG.
+     */
+    private fun isJpegFrame(bytes: ByteArray): Boolean =
+        bytes.size > 2 && bytes[0] == 0xFF.toByte() && bytes[1] == 0xD8.toByte()
+
+    /**
      * Aplica una transición sobre el agregado de forma exclusiva y publica el nuevo estado observable.
      */
     private suspend fun mutate(transition: DesktopSessionAggregate.() -> DesktopSessionState): DesktopSessionState =
@@ -633,5 +725,6 @@ class DesktopConnectionService(
         const val DISPLAY_COUNTER_BATCH = 15L
         const val PHONE_MUSIC_TITLE = "Audio del teléfono (Music Mode)"
         const val PIN_ROTATION_MS = 30_000L
+        const val PREVIEW_MIN_INTERVAL_MS = 80L
     }
 }

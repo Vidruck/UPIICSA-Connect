@@ -3,6 +3,8 @@ package mx.ipn.upiicsa.connect.desktop.ports.outbound
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import mx.ipn.upiicsa.connect.desktop.domain.PhoneEvent
+import mx.ipn.upiicsa.connect.shared.link.DeviceIdentityProvider
+import mx.ipn.upiicsa.connect.shared.link.TrustedPeerRepository
 import mx.ipn.upiicsa.connect.shared.model.ConnectionDirection
 import mx.ipn.upiicsa.connect.shared.model.NotificationResolutionAction
 import mx.ipn.upiicsa.connect.shared.model.PhoneNotificationItem
@@ -202,4 +204,20 @@ interface PhoneEventStreamOutboundPort {
      * Flujo frío de eventos del dispositivo indicado sobre el medio activo; se cancela al cerrar la sesión.
      */
     fun events(device: RemoteDeviceDescriptor, transport: TransportType): Flow<PhoneEvent>
+}
+
+/**
+ * Puerto de salida para la identidad criptográfica persistente del escritorio y el almacén de teléfonos confiables.
+ */
+interface DesktopIdentityOutboundPort {
+
+    /**
+     * Identidad EC P-256 persistente del ordenador local.
+     */
+    fun localIdentity(): DeviceIdentityProvider
+
+    /**
+     * Almacén de teléfonos confiables recordados entre sesiones.
+     */
+    fun trustedPeers(): TrustedPeerRepository
 }

@@ -21,7 +21,7 @@ permissions:
   contents: read
 
 env:
-  APP_VERSION: "0.1.0"
+  APP_VERSION: "1.0.0"
 
 jobs:
   linux:
@@ -124,10 +124,10 @@ jobs:
           mkdir -p dist
           APKSIGNER="$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)apksigner"
           if [ -n "${UPIICSA_KEYSTORE_PATH:-}" ]; then
-            cp androidApp/build/outputs/apk/release/androidApp-release.apk "dist/UPIICSA-Connect-$APP_VERSION-alpha.apk"
-            "$APKSIGNER" verify --print-certs "dist/UPIICSA-Connect-$APP_VERSION-alpha.apk"
+            cp androidApp/build/outputs/apk/release/androidApp-release.apk "dist/UPIICSA-Connect-$APP_VERSION.apk"
+            "$APKSIGNER" verify --print-certs "dist/UPIICSA-Connect-$APP_VERSION.apk"
           else
-            cp androidApp/build/outputs/apk/release/androidApp-release-unsigned.apk "dist/UPIICSA-Connect-$APP_VERSION-alpha-sin-firmar.apk"
+            cp androidApp/build/outputs/apk/release/androidApp-release-unsigned.apk "dist/UPIICSA-Connect-$APP_VERSION-sin-firmar.apk"
           fi
           unzip -l dist/*.apk | grep -q "lib/arm64-v8a/libupiicsa_core_rs.so"
           rm -f "$RUNNER_TEMP/upiicsa-release.jks"

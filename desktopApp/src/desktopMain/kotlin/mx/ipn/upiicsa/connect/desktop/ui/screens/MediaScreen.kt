@@ -1,9 +1,18 @@
 package mx.ipn.upiicsa.connect.desktop.ui.screens
 
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Cameraswitch
 import androidx.compose.material.icons.rounded.GraphicEq
@@ -11,12 +20,22 @@ import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Speaker
 import androidx.compose.material.icons.rounded.Videocam
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toComposeImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
+import org.jetbrains.skia.Image as SkiaImage
 import mx.ipn.upiicsa.connect.desktop.domain.DesktopSessionState
 import mx.ipn.upiicsa.connect.desktop.ui.DesktopPanelController
 import mx.ipn.upiicsa.connect.desktop.ui.DesktopPanelLocalState
@@ -82,13 +101,31 @@ fun MediaScreen(
                 accent = tokens.warning,
                 modifier = Modifier.weight(1f)
             ) {
-                CameraPreviewPlaceholder(
-                    cameraEnabled = cameraMic.cameraEnabled,
-                    microphoneEnabled = cameraMic.microphoneEnabled,
-                    useBackCamera = cameraMic.useBackCamera,
-                    microphoneLevel = session.mediaTelemetry.microphoneLevel,
-                    frameTick = session.frameTick
-                )
+                val previewJpeg by controller.cameraPreviewJpeg.collectAsState()
+                val liveBitmap = remember(previewJpeg, cameraMic.cameraEnabled) {
+                    if (!cameraMic.cameraEnabled || previewJpeg == null) {
+                        null
+                    } else {
+                        runCatching { SkiaImage.makeFromEncoded(previewJpeg!!).toComposeImageBitmap() }.getOrNull()
+                    }
+                }
+                if (liveBitmap != null) {
+                    VistaPreviaCamaraReal(
+                        bitmap = liveBitmap,
+                        microphoneEnabled = cameraMic.microphoneEnabled,
+                        useBackCamera = cameraMic.useBackCamera,
+                        microphoneLevel = session.mediaTelemetry.microphoneLevel,
+                        frameTick = session.frameTick
+                    )
+                } else {
+                    CameraPreviewPlaceholder(
+                        cameraEnabled = cameraMic.cameraEnabled,
+                        microphoneEnabled = cameraMic.microphoneEnabled,
+                        useBackCamera = cameraMic.useBackCamera,
+                        microphoneLevel = session.mediaTelemetry.microphoneLevel,
+                        frameTick = session.frameTick
+                    )
+                }
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     ServiceToggleRow(
                         icon = Icons.Rounded.Videocam,
@@ -131,6 +168,64 @@ fun MediaScreen(
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+        }
+    }
+}
+
+/**
+ * Muestra la imagen JPEG real recibida del teléfono junto con el indicador EN VIVO y el nivel de micrófono.
+ */
+@Composable
+private fun VistaPreviaCamaraReal(
+    bitmap: androidx.compose.ui.graphics.ImageBitmap,
+    microphoneEnabled: Boolean,
+    useBackCamera: Boolean,
+    microphoneLevel: Float,
+    frameTick: Long
+) {
+    val tokens = UpiicsaThemeTokens.extendedColors
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .aspectRatio(16f / 9f)
+            .clip(RoundedCornerShape(14.dp))
+            .background(Color(0xFF101614))
+    ) {
+        Image(
+            bitmap = bitmap,
+            contentDescription = "Vista previa en vivo de la cámara del teléfono",
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize()
+        )
+        Row(
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .padding(horizontal = 14.dp, vertical = 10.dp)
+                .background(Color.Black.copy(alpha = 0.55f), RoundedCornerShape(8.dp))
+                .padding(horizontal = 10.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(modifier = Modifier.size(9.dp).background(Color(0xFFE53935), CircleShape))
+            Text(
+                text = if (useBackCamera) "EN VIVO · Cámara trasera" else "EN VIVO · Cámara frontal",
+                color = Color.White,
+                style = MaterialTheme.typography.labelMedium
+            )
+        }
+        if (microphoneEnabled) {
+            Row(
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .fillMaxWidth()
+                    .background(Color.Black.copy(alpha = 0.45f))
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(Icons.Rounded.Mic, contentDescription = null, tint = tokens.meterLow, modifier = Modifier.size(18.dp))
+                AudioLevelMeter(level = microphoneLevel, bars = 16, height = 18.dp, seed = frameTick, modifier = Modifier.weight(1f))
+            }
         }
     }
 }
