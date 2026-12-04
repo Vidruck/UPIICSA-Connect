@@ -16,8 +16,10 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.os.SystemClock
 import android.util.Size
+import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.callbackFlow
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.atomic.AtomicBoolean
@@ -54,6 +56,8 @@ class AndroidCameraCapture(
         val handler = Handler(thread.looper)
         val lock = Any()
         val closed = AtomicBoolean(false)
+        var nv21Buffer = ByteArray(0)
+        val jpegOutput = ByteArrayOutputStream(INITIAL_JPEG_BYTES)
         var reader: ImageReader? = null
         var device: CameraDevice? = null
         var session: CameraCaptureSession? = null
@@ -88,7 +92,15 @@ class AndroidCameraCapture(
                     val now = SystemClock.elapsedRealtime()
                     if (now - lastFrameMs >= minIntervalMs) {
                         lastFrameMs = now
-                        trySend(CameraJpeg(image.width, image.height, toJpeg(image)))
+                        nv21Buffer = YuvConversion.toNv21(
+                            width = image.width,
+                            height = image.height,
+                            planes = image.planes.map { plane ->
+                                YuvConversion.Plane(plane.buffer, plane.rowStride, plane.pixelStride)
+                            },
+                            out = nv21Buffer
+                        )
+                        trySend(CameraJpeg(image.width, image.height, compressNv21ToJpeg(nv21Buffer, image.width, image.height, jpegOutput)))
                     }
                 } finally {
                     image.close()
@@ -139,7 +151,7 @@ class AndroidCameraCapture(
             throw error
         }
         awaitClose { releaseAll() }
-    }
+    }.buffer(capacity = 2, onBufferOverflow = BufferOverflow.DROP_OLDEST)
 
     /**
      * Tamaño YUV soportado más cercano (en área) al objetivo.
@@ -153,19 +165,16 @@ class AndroidCameraCapture(
     }
 
     /**
-     * Convierte el cuadro YUV a NV21 y lo comprime a JPEG.
+     * Comprime un cuadro NV21 a JPEG reutilizando `output`.
      */
-    private fun toJpeg(image: Image): ByteArray {
-        val nv21 = YuvConversion.toNv21(
-            width = image.width,
-            height = image.height,
-            planes = image.planes.map { plane ->
-                YuvConversion.Plane(plane.buffer, plane.rowStride, plane.pixelStride)
-            }
-        )
-        val output = ByteArrayOutputStream(nv21.size / 4)
-        YuvImage(nv21, ImageFormat.NV21, image.width, image.height, null)
-            .compressToJpeg(Rect(0, 0, image.width, image.height), jpegQuality, output)
+    private fun compressNv21ToJpeg(nv21: ByteArray, width: Int, height: Int, output: ByteArrayOutputStream): ByteArray {
+        output.reset()
+        YuvImage(nv21, ImageFormat.NV21, width, height, null)
+            .compressToJpeg(Rect(0, 0, width, height), jpegQuality, output)
         return output.toByteArray()
+    }
+
+    private companion object {
+        const val INITIAL_JPEG_BYTES = 96 * 1024
     }
 }

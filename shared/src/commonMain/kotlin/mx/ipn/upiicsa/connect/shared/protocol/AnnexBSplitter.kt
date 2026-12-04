@@ -6,53 +6,107 @@ package mx.ipn.upiicsa.connect.shared.protocol
  */
 class AnnexBSplitter(private val maxBufferedBytes: Int = 8 * 1024 * 1024) {
 
-    private var buffer = ByteArray(0)
+    private var buffer = ByteArray(INITIAL_CAPACITY)
+    private var size = 0
+    private var nextScanIndex = 0
+    private val starts = mutableListOf<Int>()
 
     /**
      * Agrega bytes y retorna las unidades NAL que quedaron completas (la última se conserva hasta ver el siguiente inicio).
      */
     fun feed(chunk: ByteArray, length: Int = chunk.size): List<ByteArray> {
-        buffer += chunk.copyOf(length)
-        val starts = startCodes(buffer)
+        require(length in 0..chunk.size) { "Longitud fuera de rango: $length" }
+        if (length == 0) {
+            return emptyList()
+        }
+        append(chunk, length)
+        scanNewStartCodes()
         if (starts.size < 2) {
-            if (buffer.size > maxBufferedBytes) {
-                buffer = ByteArray(0)
+            if (size > maxBufferedBytes) {
+                reset()
             }
             return emptyList()
         }
-        val units = starts.zipWithNext { from, to -> withStartCode(buffer.copyOfRange(skipStartCode(buffer, from), to)) }
-        buffer = buffer.copyOfRange(starts.last(), buffer.size)
-        return units.filter { it.size > START_CODE.size }
+        val units = ArrayList<ByteArray>(starts.size - 1)
+        for (index in 0 until starts.lastIndex) {
+            val from = starts[index]
+            val to = starts[index + 1]
+            val dataStart = skipStartCode(from)
+            val payloadLen = to - dataStart
+            if (payloadLen > 0) {
+                val nal = ByteArray(START_CODE.size + payloadLen)
+                START_CODE.copyInto(nal)
+                buffer.copyInto(nal, destinationOffset = START_CODE.size, startIndex = dataStart, endIndex = to)
+                units += nal
+            }
+        }
+        compactTail(starts.last())
+        return units
     }
 
     /**
-     * Posiciones de los códigos de inicio `00 00 01` (incluido el cero previo de `00 00 00 01`).
+     * Agrega los primeros `length` bytes de `chunk` al búfer reutilizable creciendo solo si hace falta.
      */
-    private fun startCodes(bytes: ByteArray): List<Int> {
-        val positions = mutableListOf<Int>()
-        var index = 0
-        while (index + 2 < bytes.size) {
-            if (bytes[index].toInt() == 0 && bytes[index + 1].toInt() == 0 && bytes[index + 2].toInt() == 1) {
-                positions += if (index > 0 && bytes[index - 1].toInt() == 0) index - 1 else index
-                index += 3
+    private fun append(chunk: ByteArray, length: Int) {
+        val required = size + length
+        if (required > buffer.size) {
+            buffer = buffer.copyOf(maxOf(required, buffer.size * 2))
+        }
+        chunk.copyInto(buffer, destinationOffset = size, startIndex = 0, endIndex = length)
+        size = required
+    }
+
+    /**
+     * Explora únicamente bytes nuevos buscando códigos de inicio `00 00 01` (con cero previo para 4 bytes).
+     */
+    private fun scanNewStartCodes() {
+        while (nextScanIndex + 2 < size) {
+            if (buffer[nextScanIndex].toInt() == 0 && buffer[nextScanIndex + 1].toInt() == 0 && buffer[nextScanIndex + 2].toInt() == 1) {
+                starts += if (nextScanIndex > 0 && buffer[nextScanIndex - 1].toInt() == 0) nextScanIndex - 1 else nextScanIndex
+                nextScanIndex += 3
             } else {
-                index++
+                nextScanIndex++
             }
         }
-        return positions
+    }
+
+    /**
+     * Conserva el último inicio al principio del búfer desplazando el cursor de escaneo sin perder alineación.
+     */
+    private fun compactTail(lastStart: Int) {
+        val remaining = size - lastStart
+        if (lastStart > 0 && remaining > 0) {
+            buffer.copyInto(buffer, destinationOffset = 0, startIndex = lastStart, endIndex = size)
+        }
+        size = remaining
+        nextScanIndex = (nextScanIndex - lastStart).coerceAtLeast(0)
+        starts.clear()
+        starts += 0
+        if (size <= INITIAL_CAPACITY && buffer.size > SHRINK_THRESHOLD_BYTES) {
+            buffer = buffer.copyOf(INITIAL_CAPACITY)
+        }
+    }
+
+    /**
+     * Vacía la acumulación y contrae el búfer si creció por encima del umbral.
+     */
+    private fun reset() {
+        size = 0
+        nextScanIndex = 0
+        starts.clear()
+        if (buffer.size > SHRINK_THRESHOLD_BYTES) {
+            buffer = ByteArray(INITIAL_CAPACITY)
+        }
     }
 
     /**
      * Posición del primer byte de datos después del código de inicio que empieza en `from`.
      */
-    private fun skipStartCode(bytes: ByteArray, from: Int): Int = if (bytes[from + 2].toInt() == 1) from + 3 else from + 4
-
-    /**
-     * Antepone el código de inicio de 4 bytes.
-     */
-    private fun withStartCode(payload: ByteArray): ByteArray = START_CODE + payload
+    private fun skipStartCode(from: Int): Int = if (buffer[from + 2].toInt() == 1) from + 3 else from + 4
 
     private companion object {
+        const val INITIAL_CAPACITY = 64 * 1024
+        const val SHRINK_THRESHOLD_BYTES = 1024 * 1024
         val START_CODE = byteArrayOf(0, 0, 0, 1)
     }
 }

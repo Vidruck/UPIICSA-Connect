@@ -1,6 +1,5 @@
 package mx.ipn.upiicsa.connect.shared.link
 
-import java.nio.ByteBuffer
 import java.security.GeneralSecurityException
 import javax.crypto.Cipher
 import javax.crypto.Mac
@@ -69,37 +68,53 @@ class FrameCipher(sendKey: ByteArray, receiveKey: ByteArray) {
 
     private val sendSpec = SecretKeySpec(sendKey, "AES")
     private val receiveSpec = SecretKeySpec(receiveKey, "AES")
+    private val sendLock = Any()
+    private val receiveLock = Any()
+    private val sendCipher = Cipher.getInstance(TRANSFORMATION)
+    private val receiveCipher = Cipher.getInstance(TRANSFORMATION)
+    private val sendNonce = ByteArray(NONCE_BYTES)
+    private val receiveNonce = ByteArray(NONCE_BYTES)
     private var sendCounter = 0L
     private var receiveCounter = 0L
 
     /**
      * Cifra `plaintext` (llamar siempre bajo el mismo candado que la escritura del socket para conservar el orden).
      */
-    @Synchronized
-    fun seal(plaintext: ByteArray, associatedData: ByteArray): ByteArray {
-        val cipher = Cipher.getInstance(TRANSFORMATION)
-        cipher.init(Cipher.ENCRYPT_MODE, sendSpec, GCMParameterSpec(TAG_BITS, nonce(sendCounter++)))
-        cipher.updateAAD(associatedData)
-        return cipher.doFinal(plaintext)
+    fun seal(plaintext: ByteArray, associatedData: ByteArray): ByteArray = synchronized(sendLock) {
+        check(sendCounter >= 0L) { "Contador de nonce AES-GCM agotado" }
+        writeNonce(sendNonce, sendCounter++)
+        sendCipher.init(Cipher.ENCRYPT_MODE, sendSpec, GCMParameterSpec(TAG_BITS, sendNonce))
+        sendCipher.updateAAD(associatedData)
+        sendCipher.doFinal(plaintext)
     }
 
     /**
      * Descifra y verifica; retorna `null` si la etiqueta no coincide (alteración, repetición o desorden).
      */
-    @Synchronized
-    fun open(ciphertext: ByteArray, associatedData: ByteArray): ByteArray? = try {
-        val cipher = Cipher.getInstance(TRANSFORMATION)
-        cipher.init(Cipher.DECRYPT_MODE, receiveSpec, GCMParameterSpec(TAG_BITS, nonce(receiveCounter)))
-        cipher.updateAAD(associatedData)
-        cipher.doFinal(ciphertext).also { receiveCounter++ }
-    } catch (error: GeneralSecurityException) {
-        null
+    fun open(ciphertext: ByteArray, associatedData: ByteArray): ByteArray? = synchronized(receiveLock) {
+        if (receiveCounter < 0L) {
+            return null
+        }
+        try {
+            writeNonce(receiveNonce, receiveCounter)
+            receiveCipher.init(Cipher.DECRYPT_MODE, receiveSpec, GCMParameterSpec(TAG_BITS, receiveNonce))
+            receiveCipher.updateAAD(associatedData)
+            receiveCipher.doFinal(ciphertext).also { receiveCounter++ }
+        } catch (error: GeneralSecurityException) {
+            null
+        }
     }
 
     /**
-     * Nonce de 12 bytes: 4 en cero y el contador de 64 bits.
+     * Escribe el contador de 64 bits en los últimos 8 bytes del nonce (los primeros 4 quedan en cero).
      */
-    private fun nonce(counter: Long): ByteArray = ByteBuffer.allocate(NONCE_BYTES).putInt(0).putLong(counter).array()
+    private fun writeNonce(target: ByteArray, counter: Long) {
+        var value = counter
+        for (index in NONCE_BYTES - 1 downTo 4) {
+            target[index] = (value and 0xFFL).toByte()
+            value = value ushr 8
+        }
+    }
 
     private companion object {
         const val TRANSFORMATION = "AES/GCM/NoPadding"

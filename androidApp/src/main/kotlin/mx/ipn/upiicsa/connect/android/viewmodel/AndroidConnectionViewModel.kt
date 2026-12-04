@@ -656,7 +656,9 @@ class AndroidConnectionViewModel(
             realMusicJob?.cancel()
             realMusicJob = viewModelScope.launch {
                 try {
-                    media.music(projection).collect { level -> _uiState.update { it.copy(musicModePeakLevel = level) } }
+                    media.music(projection).collect { level ->
+                        _uiState.update { it.copy(musicModePeakLevel = level, frameTick = it.frameTick + 1) }
+                    }
                     stopRealMusic("La captura de audio terminó", notifyDesktop = true)
                 } catch (error: CancellationException) {
                     throw error
@@ -754,7 +756,9 @@ class AndroidConnectionViewModel(
         realCameraJob = viewModelScope.launch {
             try {
                 media.cameraAndMicrophone(useBackCamera, cameraEnabled = true, microphoneEnabled = true)
-                    .collect { level -> _uiState.update { it.copy(microphoneLevel = level) } }
+                    .collect { level ->
+                        _uiState.update { it.copy(microphoneLevel = level, frameTick = it.frameTick + 1) }
+                    }
                 stopRealCameraMic("La cámara se cerró", notifyDesktop = true)
             } catch (error: CancellationException) {
                 throw error
@@ -1193,8 +1197,10 @@ class AndroidConnectionViewModel(
      * Mantiene el reloj de cuadros solo mientras alguna vista previa animada lo necesite.
      */
     private fun refreshFrameClock() {
-        val toggles = _uiState.value.featureToggles
-        val needsClock = toggles.musicMode.enabled || toggles.remoteCameraMic.cameraEnabled || toggles.secondaryDisplay.enabled
+        val state = _uiState.value
+        val toggles = state.featureToggles
+        val needsClock = !state.useRealLink &&
+            (toggles.musicMode.enabled || toggles.remoteCameraMic.cameraEnabled || toggles.secondaryDisplay.enabled)
         if (needsClock && frameJob?.isActive != true) {
             frameJob = viewModelScope.launch {
                 mediaStreamRepository.frameTicks().collect { tick -> _uiState.update { it.copy(frameTick = tick) } }

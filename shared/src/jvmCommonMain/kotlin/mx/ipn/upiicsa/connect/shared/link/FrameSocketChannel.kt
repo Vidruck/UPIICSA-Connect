@@ -120,7 +120,7 @@ class FrameSocketChannel(
                 val active = cipher
                 val firstTag = payload.firstOrNull()?.toInt()?.and(0xFF)
                 val wire = if (active != null && firstTag !in ChannelMessageCodec.PLAINTEXT_TAGS) {
-                    ChannelMessageCodec.encode(ChannelMessage.Sealed(active.seal(payload, byteArrayOf(channel.wireId.toByte()))))
+                    ChannelMessageCodec.encode(ChannelMessage.Sealed(active.seal(payload, channelAad(channel))))
                 } else {
                     payload
                 }
@@ -190,7 +190,7 @@ class FrameSocketChannel(
             return message.takeIf { !peerSealing || tag in ChannelMessageCodec.PLAINTEXT_TAGS }
         }
         val active = cipher ?: return null
-        val plain = active.open(message.ciphertext, byteArrayOf(channel.wireId.toByte())) ?: return null
+        val plain = active.open(message.ciphertext, channelAad(channel)) ?: return null
         peerSealing = true
         return ChannelMessageCodec.decodeOrNull(plain)?.takeIf { it !is ChannelMessage.Sealed }
     }
@@ -204,6 +204,13 @@ class FrameSocketChannel(
 
     companion object {
         private const val READ_CHUNK_BYTES = 16 * 1024
+        private val CHANNEL_AADS = ServiceChannel.entries.associateWith { channel -> byteArrayOf(channel.wireId.toByte()) }
+
+        /**
+         * Arreglo AAD preasignado por canal lógico para evitar asignaciones en cada trama cifrada.
+         */
+        private fun channelAad(channel: ServiceChannel): ByteArray =
+            CHANNEL_AADS.getValue(channel)
 
         /**
          * Abre una conexión TCP hacia el ordenador (por ejemplo `127.0.0.1` cuando existe `adb reverse`).

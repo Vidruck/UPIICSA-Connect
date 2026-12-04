@@ -53,4 +53,42 @@ class SecondaryDisplayAdapterTest {
         assertEquals(null, ScreenRegion.parse("invalida"))
         assertEquals(1920 + 2559 to 1439, ScreenRegion(1920, 0, 2560, 1440).toAbsolute(1.0, 1.0))
     }
+
+    /**
+     * Regresión P1: los toques y arrastres reutilizan un proceso residente `xdotool -` cerrado al detener el monitor.
+     */
+    @Test
+    fun toqueUsaProcesoResidenteXdotool() = runBlocking {
+        val commands = mutableListOf<List<String>>()
+        val sentLines = mutableListOf<String>()
+        var closed = false
+        val pipe = object : mx.ipn.upiicsa.connect.desktop.adapters.process.ProcessPipe {
+            override val isAlive: Boolean
+                get() = !closed
+            override fun offer(bytes: ByteArray): Boolean = sentLines.add(bytes.decodeToString())
+            override fun close() {
+                closed = true
+            }
+        }
+        val adapter = LinuxVirtualDisplayAdapter(
+            streamer = { flowOf() },
+            runner = RecordingProcessRunner { ProcessResult(0, "1000 500\n", "") },
+            pointerPipeLauncher = { command -> commands += command; pipe }
+        )
+        assertTrue(adapter.startVirtualDisplay(config))
+        adapter.injectPointer(0, 0.5, 0.5)
+        adapter.injectPointer(1, 0.6, 0.5)
+        adapter.injectPointer(2, 0.6, 0.5)
+        assertEquals(listOf(listOf("xdotool", "-")), commands)
+        assertEquals(
+            listOf(
+                "mousemove 499 249 mousedown 1\n",
+                "mousemove 599 249\n",
+                "mousemove 599 249 mouseup 1\n"
+            ),
+            sentLines
+        )
+        adapter.stopVirtualDisplay()
+        assertTrue(closed)
+    }
 }

@@ -13,8 +13,10 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.util.Size
 import android.view.Surface
+import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.callbackFlow
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -172,5 +174,5 @@ class AndroidH264CameraCapture(
             throw error
         }
         awaitClose { releaseAll() }
-    }
+    }.buffer(capacity = 8, onBufferOverflow = BufferOverflow.DROP_OLDEST)
 }

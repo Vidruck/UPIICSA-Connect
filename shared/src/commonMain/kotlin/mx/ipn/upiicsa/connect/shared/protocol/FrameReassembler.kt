@@ -44,7 +44,8 @@ data class ReassemblerStats(
 class FrameReassembler(private val rustCore: RustCoreBridgeContract) {
 
     private var buffer = ByteArray(INITIAL_CAPACITY)
-    private var size = 0
+    private var head = 0
+    private var tail = 0
 
     /**
      * Estadísticas acumuladas desde la creación del reensamblador.
@@ -56,16 +57,22 @@ class FrameReassembler(private val rustCore: RustCoreBridgeContract) {
      * Cantidad de bytes pendientes que aún no forman una trama completa.
      */
     val pendingBytes: Int
-        get() = size
+        get() = tail - head
+
+    /**
+     * Capacidad física actual del búfer interno (solo para verificación en pruebas).
+     */
+    internal val backingCapacity: Int
+        get() = buffer.size
 
     /**
      * Agrega al búfer interno los primeros `length` bytes recién leídos del transporte.
      */
     fun feed(chunk: ByteArray, length: Int = chunk.size) {
         require(length in 0..chunk.size) { "Longitud fuera de rango: $length" }
-        ensureCapacity(size + length)
-        chunk.copyInto(buffer, destinationOffset = size, startIndex = 0, endIndex = length)
-        size += length
+        ensureCapacity(length)
+        chunk.copyInto(buffer, destinationOffset = tail, startIndex = 0, endIndex = length)
+        tail += length
     }
 
     /**
@@ -73,7 +80,7 @@ class FrameReassembler(private val rustCore: RustCoreBridgeContract) {
      */
     fun nextFrame(): ReassemblyResult? {
         discardUntilSignature()
-        if (size < FRAME_HEADER_LEN) {
+        if (pendingBytes < FRAME_HEADER_LEN) {
             return null
         }
         val headerError = headerError()
@@ -83,12 +90,12 @@ class FrameReassembler(private val rustCore: RustCoreBridgeContract) {
             stats = stats.copy(framesRejected = stats.framesRejected + 1)
             return ReassemblyResult.Rejected(headerError)
         }
-        val totalLength = FRAME_HEADER_LEN + readU32(8).toInt()
-        if (size < totalLength) {
+        val totalLength = FRAME_HEADER_LEN + readU32(head + 8).toInt()
+        if (pendingBytes < totalLength) {
             return null
         }
-        val frameBytes = buffer.copyOfRange(0, totalLength)
-        removePrefix(totalLength)
+        val frameBytes = buffer.copyOfRange(head, head + totalLength)
+        consumePrefix(totalLength)
         return when (val validation = rustCore.validateWireFrame(frameBytes)) {
             is FrameValidation.Valid -> {
                 stats = stats.copy(framesOk = stats.framesOk + 1)
@@ -126,12 +133,12 @@ class FrameReassembler(private val rustCore: RustCoreBridgeContract) {
     }
 
     /**
-     * Valida firma, medio, canal y tamaño máximo de la cabecera presente al inicio del búfer.
+     * Valida firma, medio, canal y tamaño máximo de la cabecera presente al inicio del cursor actual.
      */
     private fun headerError(): WireFrameError? = when {
-        TransportType.fromWireId(buffer[2].toInt() and 0xFF) == null -> WireFrameError.UNKNOWN_MEDIUM
-        ServiceChannel.fromWireId(buffer[3].toInt() and 0xFF) == null -> WireFrameError.UNKNOWN_CHANNEL
-        readU32(8) > MAX_PAYLOAD_BYTES -> WireFrameError.PAYLOAD_TOO_LARGE
+        TransportType.fromWireId(buffer[head + 2].toInt() and 0xFF) == null -> WireFrameError.UNKNOWN_MEDIUM
+        ServiceChannel.fromWireId(buffer[head + 3].toInt() and 0xFF) == null -> WireFrameError.UNKNOWN_CHANNEL
+        readU32(head + 8) > MAX_PAYLOAD_BYTES -> WireFrameError.PAYLOAD_TOO_LARGE
         else -> null
     }
 
@@ -139,44 +146,61 @@ class FrameReassembler(private val rustCore: RustCoreBridgeContract) {
      * Elimina bytes iniciales hasta la firma "UC", conservando una posible 'U' final incompleta.
      */
     private fun discardUntilSignature() {
-        var index = 0
-        while (index + 1 < size) {
+        var index = head
+        while (index + 1 < tail) {
             if (buffer[index] == SIGNATURE[0] && buffer[index + 1] == SIGNATURE[1]) {
-                discard(index)
+                discard(index - head)
                 return
             }
             index++
         }
-        val keep = if (size > 0 && buffer[size - 1] == SIGNATURE[0]) 1 else 0
-        discard(size - keep)
+        val keep = if (pendingBytes > 0 && buffer[tail - 1] == SIGNATURE[0]) 1 else 0
+        discard(pendingBytes - keep)
     }
 
     /**
      * Descarta `count` bytes del inicio del búfer registrándolos en las estadísticas.
      */
     private fun discard(count: Int) {
-        val dropped = count.coerceAtMost(size)
-        if (dropped == 0) {
+        val dropped = count.coerceAtMost(pendingBytes)
+        if (dropped <= 0) {
             return
         }
-        removePrefix(dropped)
+        consumePrefix(dropped)
         stats = stats.copy(bytesDiscarded = stats.bytesDiscarded + dropped)
     }
 
     /**
-     * Desplaza el contenido del búfer eliminando los primeros `count` bytes.
+     * Avanza el cursor de lectura en O(1) y contrae el búfer cuando queda vacío tras una trama grande.
      */
-    private fun removePrefix(count: Int) {
-        buffer.copyInto(buffer, destinationOffset = 0, startIndex = count, endIndex = size)
-        size -= count
+    private fun consumePrefix(count: Int) {
+        head += count
+        if (head >= tail) {
+            head = 0
+            tail = 0
+            if (buffer.size > SHRINK_THRESHOLD_BYTES) {
+                buffer = ByteArray(INITIAL_CAPACITY)
+            }
+        }
     }
 
     /**
-     * Garantiza capacidad para `required` bytes duplicando el búfer cuando es necesario.
+     * Compacta si conviene o amplía el búfer para alojar `additional` bytes adicionales.
      */
-    private fun ensureCapacity(required: Int) {
-        if (required > buffer.size) {
-            buffer = buffer.copyOf(maxOf(required, buffer.size * 2))
+    private fun ensureCapacity(additional: Int) {
+        if (tail + additional <= buffer.size) {
+            return
+        }
+        if (head > 0) {
+            val remaining = pendingBytes
+            if (remaining > 0) {
+                buffer.copyInto(buffer, destinationOffset = 0, startIndex = head, endIndex = tail)
+            }
+            head = 0
+            tail = remaining
+        }
+        if (tail + additional > buffer.size) {
+            buffer = buffer.copyOf(maxOf(tail + additional, buffer.size * 2))
         }
     }
 
@@ -189,6 +213,7 @@ class FrameReassembler(private val rustCore: RustCoreBridgeContract) {
         const val FRAME_HEADER_LEN = 16
         const val MAX_PAYLOAD_BYTES = 4L * 1024 * 1024
         const val INITIAL_CAPACITY = 8 * 1024
+        const val SHRINK_THRESHOLD_BYTES = 256 * 1024
         val SIGNATURE = byteArrayOf('U'.code.toByte(), 'C'.code.toByte())
 
         /**

@@ -1,7 +1,7 @@
 use crate::pairing::derive_pairing_pin;
 use crate::signal_dsp::{MusicModeDspConfig, SignalDspProcessor};
 use crate::transport::{
-    build_frame, compute_crc32, ServiceChannel, TransportMedium, TransportMultiplexer,
+    compute_crc32, ServiceChannel, TransportMedium, TransportMultiplexer, FRAME_HEADER_LEN,
     MAX_PAYLOAD_BYTES,
 };
 
@@ -122,14 +122,17 @@ pub unsafe extern "C" fn upiicsa_encode_frame(
     ) else {
         return FFI_ERR_UNKNOWN_ID;
     };
-    let frame = build_frame(medium, channel, sequence_id, payload.to_vec());
-    let encoded = TransportMultiplexer::encode_wire_bytes(&frame);
-    if encoded.len() > out_capacity {
+    let total_len = FRAME_HEADER_LEN + payload_len;
+    if total_len > out_capacity {
         return FFI_ERR_BUFFER_TOO_SMALL;
     }
-    let out = unsafe { std::slice::from_raw_parts_mut(out_ptr, encoded.len()) };
-    out.copy_from_slice(&encoded);
-    encoded.len() as i64
+    let out = unsafe { std::slice::from_raw_parts_mut(out_ptr, total_len) };
+    let Some(written) =
+        TransportMultiplexer::encode_wire_into(medium, channel, sequence_id, payload, out)
+    else {
+        return FFI_ERR_BUFFER_TOO_SMALL;
+    };
+    written as i64
 }
 
 /// Valida una trama serializada completa: retorna el canal lógico (1..6) si es válida o un código negativo de `WireFrameError`.
@@ -144,8 +147,8 @@ pub unsafe extern "C" fn upiicsa_validate_wire_frame(
     let Some(bytes) = (unsafe { borrow_bytes(bytes_ptr, bytes_len) }) else {
         return -1;
     };
-    match TransportMultiplexer::decode_wire_bytes(bytes) {
-        Ok(frame) => frame.channel as i32,
+    match TransportMultiplexer::validate_wire_bytes(bytes) {
+        Ok(channel) => channel as i32,
         Err(error) => error.code(),
     }
 }

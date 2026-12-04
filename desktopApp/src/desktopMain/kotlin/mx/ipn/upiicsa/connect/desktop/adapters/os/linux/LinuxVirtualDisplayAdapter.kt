@@ -8,8 +8,11 @@ import mx.ipn.upiicsa.connect.desktop.adapters.os.ScreenCaptureCommands
 import mx.ipn.upiicsa.connect.desktop.adapters.os.ScreenRegion
 import mx.ipn.upiicsa.connect.desktop.adapters.process.ExecutableLocator
 import mx.ipn.upiicsa.connect.desktop.adapters.process.ProcessByteStreamer
+import mx.ipn.upiicsa.connect.desktop.adapters.process.ProcessPipe
+import mx.ipn.upiicsa.connect.desktop.adapters.process.ProcessPipeLauncher
 import mx.ipn.upiicsa.connect.desktop.adapters.process.ProcessRunner
 import mx.ipn.upiicsa.connect.desktop.adapters.process.SystemProcessByteStreamer
+import mx.ipn.upiicsa.connect.desktop.adapters.process.SystemProcessPipeLauncher
 import mx.ipn.upiicsa.connect.desktop.adapters.process.SystemProcessRunner
 import mx.ipn.upiicsa.connect.desktop.ports.outbound.OsVirtualDisplayOutboundPort
 import mx.ipn.upiicsa.connect.shared.model.SecondaryDisplayConfig
@@ -24,11 +27,13 @@ class LinuxVirtualDisplayAdapter(
     private val streamer: ProcessByteStreamer? = null,
     private val runner: ProcessRunner? = null,
     private val display: String = ":0",
-    private val regionOverride: ScreenRegion? = null
+    private val regionOverride: ScreenRegion? = null,
+    private val pointerPipeLauncher: ProcessPipeLauncher? = null
 ) : OsVirtualDisplayOutboundPort {
 
     private var activeConfig: SecondaryDisplayConfig? = null
     private var region: ScreenRegion? = null
+    private var pointerPipe: ProcessPipe? = null
 
     /**
      * Prepara la captura y obtiene la geometría de la pantalla para el retorno táctil.
@@ -40,14 +45,19 @@ class LinuxVirtualDisplayAdapter(
             return true
         }
         region = regionOverride ?: withContext(Dispatchers.IO) { screenGeometry() }
+        if (region != null && pointerPipeLauncher != null && pointerPipe?.isAlive != true) {
+            pointerPipe = withContext(Dispatchers.IO) { pointerPipeLauncher.start(listOf("xdotool", "-")) }
+        }
         return region != null
     }
 
     /**
-     * Detiene el monitor; la captura termina al cancelarse [encodedStream].
+     * Detiene el monitor y cierra el proceso residente de `xdotool`; la captura termina al cancelarse [encodedStream].
      */
     override suspend fun stopVirtualDisplay() {
         activeConfig = null
+        pointerPipe?.close()
+        pointerPipe = null
     }
 
     /**
@@ -72,8 +82,21 @@ class LinuxVirtualDisplayAdapter(
      * Mueve el puntero y presiona o suelta el botón izquierdo con `xdotool`.
      */
     override suspend fun injectPointer(action: Int, x: Double, y: Double) {
-        val activeRunner = runner ?: return
         val (px, py) = (region ?: return).toAbsolute(x, y)
+        val pipe = pointerPipe?.takeIf { it.isAlive }
+            ?: pointerPipeLauncher?.let { launcher ->
+                withContext(Dispatchers.IO) { launcher.start(listOf("xdotool", "-")) }.also { pointerPipe = it }
+            }
+        if (pipe != null) {
+            val suffix = when (action) {
+                0 -> " mousedown 1"
+                2 -> " mouseup 1"
+                else -> ""
+            }
+            pipe.offer("mousemove $px $py$suffix\n".encodeToByteArray())
+            return
+        }
+        val activeRunner = runner ?: return
         val command = mutableListOf("xdotool", "mousemove", px.toString(), py.toString())
         when (action) {
             0 -> command += listOf("mousedown", "1")
@@ -113,7 +136,7 @@ class LinuxVirtualDisplayAdapter(
             return if (x11 && tools) {
                 LinuxVirtualDisplayAdapter(
                     SystemProcessByteStreamer(), SystemProcessRunner(), environment.getValue("DISPLAY"),
-                    ScreenRegion.parse(environment["UPIICSA_PANTALLA_REGION"])
+                    ScreenRegion.parse(environment["UPIICSA_PANTALLA_REGION"]), SystemProcessPipeLauncher(queueCapacity = 32)
                 )
             } else {
                 LinuxVirtualDisplayAdapter()

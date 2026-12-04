@@ -82,4 +82,22 @@ class FrameReassemblerTest {
         reassembler.feed(cabecera)
         assertEquals(ReassemblyResult.Rejected(WireFrameError.PAYLOAD_TOO_LARGE), reassembler.nextFrame())
     }
+
+    /**
+     * Regresión P1: ráfaga de múltiples tramas con cursor en O(1) y contracción del búfer tras una trama grande (>256 KiB).
+     */
+    @Test
+    fun extraeRafagaYContraeBuferTrasTramaGrande() {
+        val reassembler = FrameReassembler(core)
+        val largePayload = ByteArray(300 * 1024) { (it and 0x7F).toByte() }
+        val largeFrame = core.encodeFrame(TransportType.USB_CABLE, ServiceChannel.SECONDARY_DISPLAY_VIDEO, 1L, largePayload)
+        val tailFrame = trama(2L, "fin")
+        reassembler.feed(largeFrame + tailFrame)
+        val frames = reassembler.drainValidFrames()
+        assertEquals(2, frames.size)
+        assertEquals(largePayload.size, frames[0].payload.size)
+        assertContentEquals("fin".encodeToByteArray(), frames[1].payload)
+        assertEquals(0, reassembler.pendingBytes)
+        assertEquals(8 * 1024, reassembler.backingCapacity)
+    }
 }
