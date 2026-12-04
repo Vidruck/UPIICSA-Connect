@@ -34,6 +34,7 @@ import mx.ipn.upiicsa.connect.android.model.media.AndroidAudioCapture
 import mx.ipn.upiicsa.connect.android.model.media.AndroidCameraCapture
 import mx.ipn.upiicsa.connect.android.model.media.AndroidDisplayDecoder
 import mx.ipn.upiicsa.connect.android.model.media.AndroidH264CameraCapture
+import mx.ipn.upiicsa.connect.android.model.media.MediaProjectionHolder
 import mx.ipn.upiicsa.connect.android.model.media.RealMediaStreamer
 import mx.ipn.upiicsa.connect.android.model.nativecore.AndroidNativeCoreLoader
 import mx.ipn.upiicsa.connect.android.model.permissions.AndroidPermissionRepository
@@ -195,6 +196,7 @@ class AndroidConnectionViewModel(
      * Retira la notificación de estado cuando la Activity termina definitivamente (el enlace se cierra con el ámbito).
      */
     override fun onCleared() {
+        MediaProjectionHolder.clear()
         displayDecoder?.release()
         linkForeground?.stop()
         socketLinkRepository.disconnect()
@@ -654,7 +656,9 @@ class AndroidConnectionViewModel(
             realMusicJob?.cancel()
             realMusicJob = viewModelScope.launch {
                 try {
-                    media.music(projection).collect { level -> _uiState.update { it.copy(musicModePeakLevel = level) } }
+                    media.music(projection).collect { level ->
+                        _uiState.update { it.copy(musicModePeakLevel = level, frameTick = it.frameTick + 1) }
+                    }
                     stopRealMusic("La captura de audio terminó", notifyDesktop = true)
                 } catch (error: CancellationException) {
                     throw error
@@ -752,7 +756,9 @@ class AndroidConnectionViewModel(
         realCameraJob = viewModelScope.launch {
             try {
                 media.cameraAndMicrophone(useBackCamera, cameraEnabled = true, microphoneEnabled = true)
-                    .collect { level -> _uiState.update { it.copy(microphoneLevel = level) } }
+                    .collect { level ->
+                        _uiState.update { it.copy(microphoneLevel = level, frameTick = it.frameTick + 1) }
+                    }
                 stopRealCameraMic("La cámara se cerró", notifyDesktop = true)
             } catch (error: CancellationException) {
                 throw error
@@ -911,7 +917,10 @@ class AndroidConnectionViewModel(
                         if (!state.featureToggles.syncNotifications) {
                             state
                         } else {
-                            state.copy(notifications = listOf(item) + state.notifications.filterNot { it.notificationId == item.notificationId })
+                            state.copy(
+                                notifications = (listOf(item) + state.notifications.filterNot { it.notificationId == item.notificationId })
+                                    .take(MAX_NOTIFICATIONS)
+                            )
                                 .withLog(ActivityCategory.NOTIFICATION, "${item.appName} espejada al ordenador")
                         }
                     }
@@ -976,7 +985,7 @@ class AndroidConnectionViewModel(
             viewModelScope.launch {
                 _uiState.first { it.userDataAllowed || it.status != ConnectionStatus.CONNECTED }
                 // [DECISIÓN TÉCNICA]: Se releen las notificaciones activas al confirmar el PIN; las publicadas durante la espera no pasaron por el flujo de nuevas.
-                val active = notificationSource().loadActiveNotifications().filterNot { it.isResolved }
+                val active = notificationSource().loadActiveNotifications().filterNot { it.isResolved }.take(MAX_NOTIFICATIONS)
                 _uiState.update { it.copy(notifications = active) }
                 if (_uiState.value.featureToggles.syncNotifications) {
                     active.forEach { socketLinkRepository.publishNotification(it) }
@@ -985,7 +994,10 @@ class AndroidConnectionViewModel(
                     if (_uiState.value.featureToggles.syncNotifications) {
                         socketLinkRepository.publishNotification(item)
                         _uiState.update { state ->
-                            state.copy(notifications = listOf(item) + state.notifications.filterNot { it.notificationId == item.notificationId })
+                            state.copy(
+                                notifications = (listOf(item) + state.notifications.filterNot { it.notificationId == item.notificationId })
+                                    .take(MAX_NOTIFICATIONS)
+                            )
                                 .withLog(ActivityCategory.NOTIFICATION, "${item.appName} espejada al ordenador")
                         }
                     }
@@ -1191,8 +1203,10 @@ class AndroidConnectionViewModel(
      * Mantiene el reloj de cuadros solo mientras alguna vista previa animada lo necesite.
      */
     private fun refreshFrameClock() {
-        val toggles = _uiState.value.featureToggles
-        val needsClock = toggles.musicMode.enabled || toggles.remoteCameraMic.cameraEnabled || toggles.secondaryDisplay.enabled
+        val state = _uiState.value
+        val toggles = state.featureToggles
+        val needsClock = !state.useRealLink &&
+            (toggles.musicMode.enabled || toggles.remoteCameraMic.cameraEnabled || toggles.secondaryDisplay.enabled)
         if (needsClock && frameJob?.isActive != true) {
             frameJob = viewModelScope.launch {
                 mediaStreamRepository.frameTicks().collect { tick -> _uiState.update { it.copy(frameTick = tick) } }
@@ -1227,6 +1241,7 @@ class AndroidConnectionViewModel(
 
     companion object {
         private const val FALLBACK_DELAY_MS = 1_500L
+        private const val MAX_NOTIFICATIONS = 30
 
         /**
          * Construye una instancia por defecto del ViewModel inyectando los repositorios de la capa Model; sin `context`

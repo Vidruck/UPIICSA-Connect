@@ -10,7 +10,7 @@ use crate::ffi_bridge::{
     upiicsa_encode_frame, upiicsa_process_music_mode_pcm, upiicsa_select_transport_medium,
     upiicsa_validate_wire_frame,
 };
-use crate::transport::FRAME_HEADER_LEN;
+use crate::transport::{FRAME_HEADER_LEN, MAX_PAYLOAD_BYTES};
 
 /// Devuelve la versión empaquetada del core (`mayor << 16 | menor << 8 | parche`).
 #[no_mangle]
@@ -101,6 +101,9 @@ pub extern "system" fn Java_mx_ipn_upiicsa_connect_android_model_nativecore_JniR
     let Ok(bytes) = env.convert_byte_array(&payload) else {
         return std::ptr::null_mut();
     };
+    if bytes.len() > MAX_PAYLOAD_BYTES {
+        return std::ptr::null_mut();
+    }
     let mut out = vec![0u8; FRAME_HEADER_LEN + bytes.len()];
     let written = unsafe {
         upiicsa_encode_frame(

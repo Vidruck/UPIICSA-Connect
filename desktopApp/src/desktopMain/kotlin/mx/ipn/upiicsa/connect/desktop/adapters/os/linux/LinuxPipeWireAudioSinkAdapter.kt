@@ -44,6 +44,9 @@ class LinuxPipeWireAudioSinkAdapter(
      * Abre la salida: primero `pacat` hacia el servidor de sonido, después Java Sound.
      */
     override suspend fun openMusicModeSink(sampleRateHz: Int): Boolean = withContext(Dispatchers.IO) {
+        pipe?.close()
+        pipe = null
+        writer?.close()
         pipe = launcher?.start(playbackCommand(sampleRateHz))
         val opened = pipe != null || (writer != null && writer.open(sampleRateHz))
         // [DECISIÓN TÉCNICA]: Sin servidor de sonido ni tarjeta (servidores, CI) Music Mode sigue funcionando y solo se contabilizan las muestras.

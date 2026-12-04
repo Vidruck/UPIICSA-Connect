@@ -38,8 +38,13 @@ class LinuxVirtualMicrophone(
             }
             modules += index
         }
-        pipe = launcher?.start(LinuxVirtualMediaCommands.micFeed(sampleRateHz))
-        return pipe != null
+        val started = launcher?.start(LinuxVirtualMediaCommands.micFeed(sampleRateHz))
+        if (started == null) {
+            close()
+            return false
+        }
+        pipe = started
+        return true
     }
 
     /**

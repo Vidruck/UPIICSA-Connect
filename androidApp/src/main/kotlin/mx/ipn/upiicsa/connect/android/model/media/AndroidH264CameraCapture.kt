@@ -12,9 +12,13 @@ import android.media.MediaFormat
 import android.os.Handler
 import android.os.HandlerThread
 import android.util.Size
+import android.view.Surface
+import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.callbackFlow
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Unidad de acceso H.264 (Annex B) con el giro horario necesario para ver la imagen derecha.
@@ -49,84 +53,126 @@ class AndroidH264CameraCapture(
         val size = characteristics.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
             ?.getOutputSizes(MediaCodec::class.java).orEmpty()
             .minByOrNull { kotlin.math.abs(it.width * it.height - target.width * target.height) } ?: target
-        val codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
-        codec.configure(
-            MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, size.width, size.height).apply {
-                setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
-                setInteger(MediaFormat.KEY_BIT_RATE, bitRate)
-                setInteger(MediaFormat.KEY_FRAME_RATE, frameRate)
-                setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
-            },
-            null, null, MediaCodec.CONFIGURE_FLAG_ENCODE
-        )
-        val inputSurface = codec.createInputSurface()
-        val thread = HandlerThread("upiicsa-h264").apply { start() }
-        val handler = Handler(thread.looper)
-        var parameterSets: ByteArray? = null
-        codec.setCallback(object : MediaCodec.Callback() {
-            override fun onInputBufferAvailable(codec: MediaCodec, index: Int) = Unit
-
-            override fun onOutputBufferAvailable(codec: MediaCodec, index: Int, info: MediaCodec.BufferInfo) {
-                val buffer = codec.getOutputBuffer(index)
-                if (buffer != null && info.size > 0) {
-                    val bytes = ByteArray(info.size)
-                    buffer.limit(info.offset + info.size)
-                    buffer.position(info.offset)
-                    buffer.get(bytes)
-                    if (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG != 0) {
-                        parameterSets = bytes
-                    } else {
-                        val key = info.flags and MediaCodec.BUFFER_FLAG_KEY_FRAME != 0
-                        val data = parameterSets?.takeIf { key }?.plus(bytes) ?: bytes
-                        trySend(H264Frame(data, key, rotation, size.width, size.height))
-                    }
-                }
-                codec.releaseOutputBuffer(index, false)
-            }
-
-            override fun onError(codec: MediaCodec, error: MediaCodec.CodecException) {
-                close(error)
-            }
-
-            override fun onOutputFormatChanged(codec: MediaCodec, format: MediaFormat) = Unit
-        }, handler)
-        codec.start()
+        val lock = Any()
+        val closed = AtomicBoolean(false)
+        var codec: MediaCodec? = null
+        var inputSurface: Surface? = null
+        var thread: HandlerThread? = null
         var device: CameraDevice? = null
         var session: CameraCaptureSession? = null
-        manager.openCamera(cameraId, object : CameraDevice.StateCallback() {
-            override fun onOpened(camera: CameraDevice) {
-                device = camera
-                @Suppress("DEPRECATION")
-                camera.createCaptureSession(listOf(inputSurface), object : CameraCaptureSession.StateCallback() {
-                    override fun onConfigured(captureSession: CameraCaptureSession) {
-                        session = captureSession
-                        val request = camera.createCaptureRequest(CameraDevice.TEMPLATE_RECORD).apply { addTarget(inputSurface) }
-                        runCatching { captureSession.setRepeatingRequest(request.build(), null, handler) }.onFailure { close(it) }
-                    }
-
-                    override fun onConfigureFailed(captureSession: CameraCaptureSession) {
-                        close(IllegalStateException("No se pudo configurar la cámara para H.264"))
-                    }
-                }, handler)
+        fun releaseAll() {
+            if (!closed.compareAndSet(false, true)) {
+                return
             }
-
-            override fun onDisconnected(camera: CameraDevice) {
-                camera.close()
-                close()
+            val currentSession: CameraCaptureSession?
+            val currentDevice: CameraDevice?
+            synchronized(lock) {
+                currentSession = session
+                currentDevice = device
+                session = null
+                device = null
             }
-
-            override fun onError(camera: CameraDevice, error: Int) {
-                camera.close()
-                close(IllegalStateException("Error de cámara ($error)"))
-            }
-        }, handler)
-        awaitClose {
-            runCatching { session?.close() }
-            runCatching { device?.close() }
-            runCatching { codec.stop() }
-            codec.release()
-            inputSurface.release()
-            thread.quitSafely()
+            runCatching { currentSession?.close() }
+            runCatching { currentDevice?.close() }
+            runCatching { codec?.stop() }
+            runCatching { codec?.release() }
+            runCatching { inputSurface?.release() }
+            runCatching { thread?.quitSafely() }
         }
-    }
+        try {
+            val activeCodec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
+            codec = activeCodec
+            activeCodec.configure(
+                MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, size.width, size.height).apply {
+                    setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
+                    setInteger(MediaFormat.KEY_BIT_RATE, bitRate)
+                    setInteger(MediaFormat.KEY_FRAME_RATE, frameRate)
+                    setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
+                },
+                null, null, MediaCodec.CONFIGURE_FLAG_ENCODE
+            )
+            val surface = activeCodec.createInputSurface()
+            inputSurface = surface
+            val activeThread = HandlerThread("upiicsa-h264").apply { start() }
+            thread = activeThread
+            val handler = Handler(activeThread.looper)
+            var parameterSets: ByteArray? = null
+            activeCodec.setCallback(object : MediaCodec.Callback() {
+                override fun onInputBufferAvailable(codec: MediaCodec, index: Int) = Unit
+
+                override fun onOutputBufferAvailable(codec: MediaCodec, index: Int, info: MediaCodec.BufferInfo) {
+                    if (closed.get()) {
+                        return
+                    }
+                    runCatching {
+                        val buffer = codec.getOutputBuffer(index)
+                        if (buffer != null && info.size > 0) {
+                            val bytes = ByteArray(info.size)
+                            buffer.limit(info.offset + info.size)
+                            buffer.position(info.offset)
+                            buffer.get(bytes)
+                            if (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG != 0) {
+                                parameterSets = bytes
+                            } else {
+                                val key = info.flags and MediaCodec.BUFFER_FLAG_KEY_FRAME != 0
+                                val data = parameterSets?.takeIf { key }?.plus(bytes) ?: bytes
+                                trySend(H264Frame(data, key, rotation, size.width, size.height))
+                            }
+                        }
+                        codec.releaseOutputBuffer(index, false)
+                    }
+                }
+
+                override fun onError(codec: MediaCodec, error: MediaCodec.CodecException) {
+                    close(error)
+                }
+
+                override fun onOutputFormatChanged(codec: MediaCodec, format: MediaFormat) = Unit
+            }, handler)
+            activeCodec.start()
+            manager.openCamera(cameraId, object : CameraDevice.StateCallback() {
+                override fun onOpened(camera: CameraDevice) {
+                    synchronized(lock) {
+                        if (closed.get()) {
+                            runCatching { camera.close() }
+                            return
+                        }
+                        device = camera
+                    }
+                    @Suppress("DEPRECATION")
+                    camera.createCaptureSession(listOf(surface), object : CameraCaptureSession.StateCallback() {
+                        override fun onConfigured(captureSession: CameraCaptureSession) {
+                            synchronized(lock) {
+                                if (closed.get()) {
+                                    runCatching { captureSession.close() }
+                                    return
+                                }
+                                session = captureSession
+                            }
+                            val request = camera.createCaptureRequest(CameraDevice.TEMPLATE_RECORD).apply { addTarget(surface) }
+                            runCatching { captureSession.setRepeatingRequest(request.build(), null, handler) }.onFailure { close(it) }
+                        }
+
+                        override fun onConfigureFailed(captureSession: CameraCaptureSession) {
+                            close(IllegalStateException("No se pudo configurar la cámara para H.264"))
+                        }
+                    }, handler)
+                }
+
+                override fun onDisconnected(camera: CameraDevice) {
+                    camera.close()
+                    close()
+                }
+
+                override fun onError(camera: CameraDevice, error: Int) {
+                    camera.close()
+                    close(IllegalStateException("Error de cámara ($error)"))
+                }
+            }, handler)
+        } catch (error: Throwable) {
+            releaseAll()
+            throw error
+        }
+        awaitClose { releaseAll() }
+    }.buffer(capacity = 8, onBufferOverflow = BufferOverflow.DROP_OLDEST)
 }

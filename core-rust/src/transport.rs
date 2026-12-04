@@ -222,6 +222,44 @@ impl TransportMultiplexer {
         buffer
     }
 
+    /// Serializa una trama directamente en `out` sin asignar vectores intermedios; retorna `None` si falta capacidad.
+    pub fn encode_wire_into(
+        medium: TransportMedium,
+        channel: ServiceChannel,
+        sequence_id: u32,
+        payload: &[u8],
+        out: &mut [u8],
+    ) -> Option<usize> {
+        let total = FRAME_HEADER_LEN.checked_add(payload.len())?;
+        if payload.len() > MAX_PAYLOAD_BYTES || out.len() < total {
+            return None;
+        }
+        let crc32 = compute_crc32(payload, channel as u8, sequence_id);
+        let payload_len = payload.len() as u32;
+        out[0..2].copy_from_slice(&FRAME_SIGNATURE);
+        out[2] = medium as u8;
+        out[3] = channel as u8;
+        out[4..8].copy_from_slice(&sequence_id.to_be_bytes());
+        out[8..12].copy_from_slice(&payload_len.to_be_bytes());
+        out[12..16].copy_from_slice(&crc32.to_be_bytes());
+        out[FRAME_HEADER_LEN..total].copy_from_slice(payload);
+        Some(total)
+    }
+
+    /// Valida cabecera, longitud y CRC32 sobre el slice recibido sin copiar la carga útil en memoria.
+    pub fn validate_wire_bytes(bytes: &[u8]) -> Result<ServiceChannel, WireFrameError> {
+        let header = FrameHeader::parse(bytes)?;
+        if bytes.len() < header.total_len() {
+            return Err(WireFrameError::InconsistentLength);
+        }
+        let payload = &bytes[FRAME_HEADER_LEN..header.total_len()];
+        let actual_crc = compute_crc32(payload, header.channel as u8, header.sequence_id);
+        if actual_crc != header.crc32 {
+            return Err(WireFrameError::ChecksumMismatch);
+        }
+        Ok(header.channel)
+    }
+
     /// Decodifica bytes recibidos del transporte y valida firma, tamaño máximo y CRC32 antes de entregarlos al dominio.
     pub fn decode_wire_bytes(bytes: &[u8]) -> Result<UpiicsaFrame, WireFrameError> {
         let header = FrameHeader::parse(bytes)?;
@@ -326,5 +364,37 @@ mod tests {
         );
         assert_eq!(ServiceChannel::from_u8(0), None);
         assert_eq!(WireFrameError::ChecksumMismatch.code(), -7);
+    }
+
+    /// Comprueba paridad exacta entre la ruta sin copias y la serialización/decodificación estándar.
+    #[test]
+    fn prueba_codificacion_y_validacion_sin_copias() {
+        let payload = b"carga util de alta frecuencia";
+        let frame = build_frame(
+            TransportMedium::UsbCable,
+            ServiceChannel::SecondaryDisplayVideo,
+            42,
+            payload.to_vec(),
+        );
+        let expected = TransportMultiplexer::encode_wire_bytes(&frame);
+        let mut out = vec![0u8; expected.len()];
+        let written = TransportMultiplexer::encode_wire_into(
+            TransportMedium::UsbCable,
+            ServiceChannel::SecondaryDisplayVideo,
+            42,
+            payload,
+            &mut out,
+        );
+        assert_eq!(written, Some(expected.len()));
+        assert_eq!(out, expected);
+        assert_eq!(
+            TransportMultiplexer::validate_wire_bytes(&out),
+            Ok(ServiceChannel::SecondaryDisplayVideo)
+        );
+        out[expected.len() - 1] ^= 0x01;
+        assert_eq!(
+            TransportMultiplexer::validate_wire_bytes(&out),
+            Err(WireFrameError::ChecksumMismatch)
+        );
     }
 }

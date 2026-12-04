@@ -7,18 +7,34 @@ package mx.ipn.upiicsa.connect.android.model.media
  * como un cuadro distinto solo se dibuja una franja de la imagen. Un cuadro nuevo empieza con SPS/PPS/AUD o con una
  * rebanada cuyo `first_mb_in_slice` es 0 (primer bit del encabezado en 1); entonces se entrega el anterior.
  */
-class AccessUnitAssembler {
+class AccessUnitAssembler(
+    private val maxBufferedBytes: Int = DEFAULT_MAX_BUFFERED_BYTES
+) {
 
     private val pending = mutableListOf<ByteArray>()
+    private var pendingBytes = 0
     private var pendingHasSlice = false
     private var pendingIsConfig = false
+
+    /**
+     * Descarta las unidades parciales acumuladas para reiniciar en el siguiente cuadro completo.
+     */
+    fun reset() {
+        pending.clear()
+        pendingBytes = 0
+        pendingHasSlice = false
+        pendingIsConfig = false
+    }
 
     /**
      * Agrega una unidad NAL; retorna el cuadro anterior completo (bytes y si es configuración SPS/PPS) cuando esta
      * unidad empieza uno nuevo, o `null` si aún no hay nada que entregar.
      */
     fun add(nal: ByteArray): Pair<ByteArray, Boolean>? {
-        if (nal.size <= START_CODE_BYTES) {
+        if (nal.size <= START_CODE_BYTES || nal.size > maxBufferedBytes) {
+            if (nal.size > maxBufferedBytes) {
+                reset()
+            }
             return null
         }
         val type = nal[START_CODE_BYTES].toInt() and TYPE_MASK
@@ -29,7 +45,11 @@ class AccessUnitAssembler {
             (isConfig && !pendingIsConfig) || type == NAL_AUD || (firstSliceOfFrame && pendingHasSlice) || (isSlice && pendingIsConfig)
             )
         val ready = if (startsNew) flush() else null
+        if (pendingBytes + nal.size > maxBufferedBytes) {
+            reset()
+        }
         pending += nal
+        pendingBytes += nal.size
         pendingHasSlice = pendingHasSlice || isSlice
         pendingIsConfig = pending.size == 1 && isConfig || (pendingIsConfig && isConfig)
         return ready
@@ -39,20 +59,19 @@ class AccessUnitAssembler {
      * Concatena y vacía las unidades acumuladas.
      */
     private fun flush(): Pair<ByteArray, Boolean> {
-        val bytes = ByteArray(pending.sumOf { it.size })
+        val bytes = ByteArray(pendingBytes)
         var offset = 0
         pending.forEach { part ->
             part.copyInto(bytes, offset)
             offset += part.size
         }
         val result = bytes to pendingIsConfig
-        pending.clear()
-        pendingHasSlice = false
-        pendingIsConfig = false
+        reset()
         return result
     }
 
     private companion object {
+        const val DEFAULT_MAX_BUFFERED_BYTES = 4 * 1024 * 1024
         const val START_CODE_BYTES = 4
         const val TYPE_MASK = 0x1F
         const val FIRST_BIT = 0x80

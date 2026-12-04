@@ -87,6 +87,20 @@ class NotificationListenerHubTest {
     }
 
     /**
+     * Regresión P2: acota las notificaciones retenidas en memoria al límite `MAX_ACTIVE_NOTIFICATIONS`.
+     */
+    @Test
+    fun acotaListaDeNotificacionesActivas() {
+        val hub = NotificationListenerHub()
+        repeat(60) { index ->
+            hub.onPosted(item("n-$index", "Mensaje $index"))
+        }
+        assertEquals(NotificationListenerHub.MAX_ACTIVE_NOTIFICATIONS, hub.active.value.size)
+        assertEquals("n-59", hub.active.value.first().notificationId)
+        assertEquals("n-10", hub.active.value.last().notificationId)
+    }
+
+    /**
      * Construye un elemento de prueba.
      */
     private fun item(id: String, body: String) =

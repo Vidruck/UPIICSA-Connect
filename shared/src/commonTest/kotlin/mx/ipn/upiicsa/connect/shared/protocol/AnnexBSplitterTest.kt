@@ -25,4 +25,25 @@ class AnnexBSplitterTest {
         val third = splitter.feed(byteArrayOf(0, 0, 0, 1, 0x41))
         assertContentEquals(byteArrayOf(0, 0, 0, 1, 0x65, 9), third.single())
     }
+
+    /**
+     * Regresión P1: códigos partidos en 1 byte por lectura, cuadros múltiples y descarte al superar `maxBufferedBytes`.
+     */
+    @Test
+    fun soportaLecturasByteAByteYReinicioPorLimite() {
+        val splitter = AnnexBSplitter(maxBufferedBytes = 10)
+        val stream = byteArrayOf(0, 0, 0, 1, 0x67, 5, 6, 0, 0, 1, 0x68, 7, 0, 0, 0, 1)
+        val emitted = mutableListOf<ByteArray>()
+        for (byte in stream) {
+            emitted += splitter.feed(byteArrayOf(byte))
+        }
+        assertEquals(2, emitted.size)
+        assertContentEquals(byteArrayOf(0, 0, 0, 1, 0x67, 5, 6), emitted[0])
+        assertContentEquals(byteArrayOf(0, 0, 0, 1, 0x68, 7), emitted[1])
+
+        val discarded = splitter.feed(ByteArray(16) { 0x42 })
+        assertTrue(discarded.isEmpty())
+        val recovered = splitter.feed(byteArrayOf(0, 0, 0, 1, 0x65, 3, 0, 0, 0, 1))
+        assertContentEquals(byteArrayOf(0, 0, 0, 1, 0x65, 3), recovered.single())
+    }
 }

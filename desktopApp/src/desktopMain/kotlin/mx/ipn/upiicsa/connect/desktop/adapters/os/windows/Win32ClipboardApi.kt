@@ -17,19 +17,21 @@ class Win32ClipboardApi internal constructor(
         user32.EmptyClipboard()
         val bytes = (text + '\u0000').toByteArray(Charsets.UTF_16LE)
         val handle = kernel32.GlobalAlloc(GMEM_MOVEABLE, bytes.size.toLong()) ?: return@withOpenClipboard false
-        val target = kernel32.GlobalLock(handle)
-        if (target == null) {
-            kernel32.GlobalFree(handle)
-            return@withOpenClipboard false
-        }
-        target.write(0, bytes, 0, bytes.size)
-        kernel32.GlobalUnlock(handle)
-        // [DECISIÓN TÉCNICA]: Si SetClipboardData acepta el bloque, Windows pasa a ser su dueño y no debe liberarse aquí.
-        if (user32.SetClipboardData(CF_UNICODETEXT, handle) == null) {
-            kernel32.GlobalFree(handle)
-            false
-        } else {
-            true
+        var transferred = false
+        try {
+            val target = kernel32.GlobalLock(handle) ?: return@withOpenClipboard false
+            try {
+                target.write(0, bytes, 0, bytes.size)
+            } finally {
+                kernel32.GlobalUnlock(handle)
+            }
+            // [DECISIÓN TÉCNICA]: Si SetClipboardData acepta el bloque, Windows pasa a ser su dueño y no debe liberarse aquí.
+            transferred = user32.SetClipboardData(CF_UNICODETEXT, handle) != null
+            transferred
+        } finally {
+            if (!transferred) {
+                kernel32.GlobalFree(handle)
+            }
         }
     } ?: false
 

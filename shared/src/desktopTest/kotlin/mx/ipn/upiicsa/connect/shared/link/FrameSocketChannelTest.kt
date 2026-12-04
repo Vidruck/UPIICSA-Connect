@@ -84,4 +84,36 @@ class FrameSocketChannelTest {
             }
         }
     }
+
+    /**
+     * Regresión P1: cifrado y descifrado bidireccional concurrente reutilizando los objetos `Cipher` por sentido.
+     */
+    @Test
+    fun cifradoBidireccionalReutilizaCipher() = runBlocking {
+        val keys = SessionKeys(ByteArray(32) { 7 }, ByteArray(32) { 9 })
+        val phoneCipher = keys.phoneCipher()
+        val desktopCipher = keys.desktopCipher()
+        val sendJob = async(Dispatchers.Default) {
+            (0 until 40).map { index ->
+                val aad = byteArrayOf(ServiceChannel.CLIPBOARD_SYNC.wireId.toByte())
+                phoneCipher.seal("msg-$index".encodeToByteArray(), aad)
+            }
+        }
+        val reverseJob = async(Dispatchers.Default) {
+            (0 until 40).map { index ->
+                val aad = byteArrayOf(ServiceChannel.NOTIFICATION_RESOLUTION.wireId.toByte())
+                desktopCipher.seal("ack-$index".encodeToByteArray(), aad)
+            }
+        }
+        val forward = sendJob.await()
+        val reverse = reverseJob.await()
+        forward.forEachIndexed { index, sealed ->
+            val opened = desktopCipher.open(sealed, byteArrayOf(ServiceChannel.CLIPBOARD_SYNC.wireId.toByte()))
+            assertEquals("msg-$index", opened?.decodeToString())
+        }
+        reverse.forEachIndexed { index, sealed ->
+            val opened = phoneCipher.open(sealed, byteArrayOf(ServiceChannel.NOTIFICATION_RESOLUTION.wireId.toByte()))
+            assertEquals("ack-$index", opened?.decodeToString())
+        }
+    }
 }

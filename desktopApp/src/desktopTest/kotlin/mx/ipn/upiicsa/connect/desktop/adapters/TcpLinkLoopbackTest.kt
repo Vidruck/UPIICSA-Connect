@@ -12,6 +12,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import mx.ipn.upiicsa.connect.desktop.adapters.audio.OpusDecoderFactory
+import mx.ipn.upiicsa.connect.desktop.adapters.audio.OpusPacketDecoder
 import mx.ipn.upiicsa.connect.desktop.adapters.process.ProcessResult
 import mx.ipn.upiicsa.connect.desktop.adapters.transport.tcp.AdbDeviceBridge
 import mx.ipn.upiicsa.connect.desktop.adapters.transport.tcp.SocketPhoneEventStreamAdapter
@@ -440,6 +442,50 @@ class TcpLinkLoopbackTest {
         withTimeout(5_000) {
             val accepted = fastTransport.connect(TELEFONO_LOOPBACK, TransportType.USB_CABLE, ConnectionDirection.MOBILE_TO_DESKTOP)
             assertEquals(false, accepted)
+        }
+    }
+
+    /**
+     * Regresión P0: al cancelar el flujo de eventos del teléfono se cierran los decodificadores nativos abiertos.
+     */
+    @Test
+    fun cancelarEventosCierraDecodificadoresOpus() = runBlocking {
+        var decoderCloses = 0
+        val received = CompletableDeferred<Boolean>()
+        val opusSession = TcpLinkSession(core)
+        val adapter = SocketPhoneEventStreamAdapter(
+            session = opusSession,
+            opusDecoders = OpusDecoderFactory { _, _ ->
+                object : OpusPacketDecoder {
+                    override fun decode(packet: ByteArray): ShortArray = shortArrayOf(12, -12)
+                    override fun close() {
+                        decoderCloses++
+                    }
+                }
+            }
+        )
+        try {
+            withTimeout(10_000) {
+                val port = opusSession.listen()
+                val waiting = async(Dispatchers.IO) { opusSession.awaitPhone(TransportType.USB_CABLE, 5_000) }
+                val phone = connectPhone(port)
+                assertNotNull(waiting.await())
+                val collector = launch {
+                    adapter.events(TELEFONO_LOOPBACK, TransportType.USB_CABLE).collect { event ->
+                        if (event is mx.ipn.upiicsa.connect.desktop.domain.PhoneEvent.MusicPcmBlock) {
+                            received.complete(true)
+                        }
+                    }
+                }
+                phone.send(ChannelMessage.EncodedAudioChunk(AudioStreamKind.MUSIC_MODE, 1L, 48_000, 1, byteArrayOf(1, 2, 3)))
+                assertTrue(received.await())
+                collector.cancel()
+                collector.join()
+                assertEquals(1, decoderCloses)
+                phone.close()
+            }
+        } finally {
+            opusSession.close()
         }
     }
 

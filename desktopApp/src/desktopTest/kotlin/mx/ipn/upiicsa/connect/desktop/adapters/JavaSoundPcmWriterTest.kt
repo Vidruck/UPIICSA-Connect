@@ -128,4 +128,34 @@ class JavaSoundPcmWriterTest {
         assertEquals("pacat (PipeWire/PulseAudio)", linux.backendLabel)
         linux.closeMusicModeSink()
     }
+
+    /**
+     * Regresión P0: abrir Music Mode dos veces cierra la tubería `pacat` anterior antes de iniciar la nueva.
+     */
+    @Test
+    fun reabrirPacatCierraTuberiaAnterior() = runBlocking {
+        var firstClosed = false
+        var calls = 0
+        val first = object : mx.ipn.upiicsa.connect.desktop.adapters.process.ProcessPipe {
+            override val isAlive: Boolean = true
+            override fun offer(bytes: ByteArray): Boolean = true
+            override fun close() {
+                firstClosed = true
+            }
+        }
+        val second = object : mx.ipn.upiicsa.connect.desktop.adapters.process.ProcessPipe {
+            override val isAlive: Boolean = true
+            override fun offer(bytes: ByteArray): Boolean = true
+            override fun close() = Unit
+        }
+        val linux = LinuxPipeWireAudioSinkAdapter(JavaSoundPcmWriter({ null })) {
+            calls++
+            if (calls == 1) first else second
+        }
+        assertTrue(linux.openMusicModeSink(48_000))
+        assertFalse(firstClosed)
+        assertTrue(linux.openMusicModeSink(48_000))
+        assertTrue(firstClosed)
+        linux.closeMusicModeSink()
+    }
 }
