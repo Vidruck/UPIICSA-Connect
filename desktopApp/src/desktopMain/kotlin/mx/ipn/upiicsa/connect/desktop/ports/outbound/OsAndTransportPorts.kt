@@ -1,11 +1,17 @@
 package mx.ipn.upiicsa.connect.desktop.ports.outbound
 
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
+import mx.ipn.upiicsa.connect.desktop.domain.PhoneEvent
+import mx.ipn.upiicsa.connect.shared.link.DeviceIdentityProvider
+import mx.ipn.upiicsa.connect.shared.link.TrustedPeerRepository
 import mx.ipn.upiicsa.connect.shared.model.ConnectionDirection
 import mx.ipn.upiicsa.connect.shared.model.NotificationResolutionAction
 import mx.ipn.upiicsa.connect.shared.model.PhoneNotificationItem
 import mx.ipn.upiicsa.connect.shared.model.RemoteDeviceDescriptor
 import mx.ipn.upiicsa.connect.shared.model.SecondaryDisplayConfig
 import mx.ipn.upiicsa.connect.shared.model.TransportType
+import mx.ipn.upiicsa.connect.shared.protocol.ServiceChannel
 
 /**
  * Puerto de salida de transporte físico que oculta los detalles de USB, Wi-Fi LAN y Bluetooth RFCOMM.
@@ -34,7 +40,12 @@ interface DeviceTransportOutboundPort {
     /**
      * Envía una trama etiquetada por el canal lógico indicado hacia Android.
      */
-    suspend fun sendChannelPayload(channelId: Int, payload: ByteArray): Boolean
+    suspend fun sendChannelPayload(channel: ServiceChannel, payload: ByteArray): Boolean
+
+    /**
+     * Dispositivo alternativo al que reconectar si cae el enlace con `device` (por ejemplo, Wi-Fi tras perder el USB).
+     */
+    fun fallbackFor(device: RemoteDeviceDescriptor): RemoteDeviceDescriptor? = null
 }
 
 /**
@@ -51,6 +62,37 @@ interface OsNotificationOutboundPort {
      * Notifica al adaptador del sistema operativo la resolución aplicada por el usuario desde la PC.
      */
     suspend fun dispatchResolutionFeedback(action: NotificationResolutionAction)
+
+    /**
+     * Resoluciones elegidas por el usuario con los botones de la notificación del sistema (vacío si el S.O. no los admite).
+     */
+    fun systemActions(): Flow<NotificationResolutionAction> = emptyFlow()
+}
+
+/**
+ * Puerto de salida para las preferencias persistentes del escritorio.
+ */
+interface DesktopPreferencesOutboundPort {
+
+    /**
+     * Indica si el usuario eligió iniciar con el enlace real por cable USB.
+     */
+    fun isRealLinkPreferred(): Boolean
+
+    /**
+     * Guarda la elección del modo de enlace; retorna `false` si no se pudo persistir.
+     */
+    fun setRealLinkPreferred(enabled: Boolean): Boolean
+
+    /**
+     * Indica si el usuario permitió conexiones por Wi-Fi en la red local (apagado por omisión).
+     */
+    fun isWifiLinkAllowed(): Boolean = false
+
+    /**
+     * Guarda el permiso de conexiones por Wi-Fi; retorna `false` si no se pudo persistir.
+     */
+    fun setWifiLinkAllowed(enabled: Boolean): Boolean = false
 }
 
 /**
@@ -88,6 +130,17 @@ interface OsVirtualDisplayOutboundPort {
      * Captura un cuadro codificado del escritorio virtual para enviarlo a Android.
      */
     suspend fun captureCurrentFrame(): ByteArray
+
+    /**
+     * Flujo de unidades NAL H.264 de la pantalla compartida mientras el monitor está activo (vacío si no hay captura real).
+     */
+    fun encodedStream(config: SecondaryDisplayConfig): Flow<ByteArray> = emptyFlow()
+
+    /**
+     * Mueve o pulsa el puntero en la posición normalizada (`x`, `y` entre 0 y 1) de la pantalla compartida;
+     * `action`: 0 presionar, 1 mover, 2 soltar.
+     */
+    suspend fun injectPointer(action: Int, x: Double, y: Double) = Unit
 }
 
 /**
@@ -109,6 +162,16 @@ interface OsVirtualCameraMicOutboundPort {
      * Inyecta muestras de audio del micrófono del teléfono hacia la entrada virtual de videollamadas.
      */
     suspend fun pushMicAudio(pcmSamples: ShortArray)
+
+    /**
+     * Indica si el adaptador puede recibir H.264 (por ejemplo, `ffmpeg` y `v4l2loopback` presentes).
+     */
+    fun supportsH264(): Boolean = false
+
+    /**
+     * Inyecta una unidad de acceso H.264 girando la imagen `rotationDegrees` en sentido horario.
+     */
+    suspend fun pushH264Frame(data: ByteArray, keyFrame: Boolean, rotationDegrees: Int) = Unit
 }
 
 /**
@@ -130,4 +193,31 @@ interface OsAudioSinkOutboundPort {
      * Cierra el sumidero de audio al desactivar Music Mode.
      */
     suspend fun closeMusicModeSink()
+}
+
+/**
+ * Puerto de salida que entrega como flujo los eventos producidos por el teléfono conectado (notificaciones, audio, video, latidos).
+ */
+interface PhoneEventStreamOutboundPort {
+
+    /**
+     * Flujo frío de eventos del dispositivo indicado sobre el medio activo; se cancela al cerrar la sesión.
+     */
+    fun events(device: RemoteDeviceDescriptor, transport: TransportType): Flow<PhoneEvent>
+}
+
+/**
+ * Puerto de salida para la identidad criptográfica persistente del escritorio y el almacén de teléfonos confiables.
+ */
+interface DesktopIdentityOutboundPort {
+
+    /**
+     * Identidad EC P-256 persistente del ordenador local.
+     */
+    fun localIdentity(): DeviceIdentityProvider
+
+    /**
+     * Almacén de teléfonos confiables recordados entre sesiones.
+     */
+    fun trustedPeers(): TrustedPeerRepository
 }

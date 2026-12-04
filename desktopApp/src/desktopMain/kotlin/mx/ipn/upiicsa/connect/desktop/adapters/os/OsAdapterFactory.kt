@@ -1,5 +1,6 @@
 package mx.ipn.upiicsa.connect.desktop.adapters.os
 
+import mx.ipn.upiicsa.connect.desktop.adapters.nativecore.NativeCoreLoader
 import mx.ipn.upiicsa.connect.desktop.adapters.os.linux.LinuxClipboardAdapter
 import mx.ipn.upiicsa.connect.desktop.adapters.os.linux.LinuxFreedesktopNotificationAdapter
 import mx.ipn.upiicsa.connect.desktop.adapters.os.linux.LinuxPipeWireAudioSinkAdapter
@@ -10,16 +11,22 @@ import mx.ipn.upiicsa.connect.desktop.adapters.os.windows.WindowsIddCxDisplayAda
 import mx.ipn.upiicsa.connect.desktop.adapters.os.windows.WindowsWasapiAudioSinkAdapter
 import mx.ipn.upiicsa.connect.desktop.adapters.os.windows.WindowsWin32ClipboardAdapter
 import mx.ipn.upiicsa.connect.desktop.adapters.os.windows.WindowsWinRtNotificationAdapter
-import mx.ipn.upiicsa.connect.desktop.adapters.transport.MultiChannelTransportAdapter
+import mx.ipn.upiicsa.connect.desktop.adapters.preferences.FileDesktopPreferencesAdapter
+import mx.ipn.upiicsa.connect.desktop.adapters.security.FileDesktopIdentityAdapter
+import mx.ipn.upiicsa.connect.desktop.adapters.transport.DesktopLinkMode
+import mx.ipn.upiicsa.connect.desktop.adapters.transport.LinkPortsFactory
 import mx.ipn.upiicsa.connect.desktop.application.DesktopConnectionService
 import mx.ipn.upiicsa.connect.desktop.domain.DesktopSessionAggregate
+import mx.ipn.upiicsa.connect.desktop.ports.inbound.LinkModeInfo
+import mx.ipn.upiicsa.connect.desktop.ports.outbound.DesktopIdentityOutboundPort
+import mx.ipn.upiicsa.connect.desktop.ports.outbound.DesktopPreferencesOutboundPort
 import mx.ipn.upiicsa.connect.desktop.ports.outbound.OsAudioSinkOutboundPort
 import mx.ipn.upiicsa.connect.desktop.ports.outbound.OsClipboardOutboundPort
 import mx.ipn.upiicsa.connect.desktop.ports.outbound.OsNotificationOutboundPort
 import mx.ipn.upiicsa.connect.desktop.ports.outbound.OsVirtualCameraMicOutboundPort
 import mx.ipn.upiicsa.connect.desktop.ports.outbound.OsVirtualDisplayOutboundPort
 import mx.ipn.upiicsa.connect.shared.model.DesktopOsPlatform
-import mx.ipn.upiicsa.connect.shared.protocol.DummyRustCoreBridge
+import mx.ipn.upiicsa.connect.shared.protocol.RustCoreBridgeContract
 
 /**
  * Agrupa el conjunto de puertos de salida instanciados para el sistema operativo anfitrión sin mezclar implementaciones.
@@ -52,24 +59,30 @@ object OsAdapterFactory {
 
     /**
      * Construye el paquete de puertos de salida desacoplado correspondiente al sistema operativo indicado.
+     * Con el enlace real se usan el portapapeles y las notificaciones del sistema; con el simulador quedan en memoria.
      */
-    fun createPortBundle(platform: DesktopOsPlatform = detectHostPlatform()): OsPortBundle {
+    fun createPortBundle(
+        platform: DesktopOsPlatform = detectHostPlatform(),
+        linkMode: DesktopLinkMode = DesktopLinkMode.SIMULATED
+    ): OsPortBundle {
+        // [DECISIÓN TÉCNICA]: El teléfono virtual publica textos y notificaciones de ejemplo; para no sobrescribir el portapapeles real ni llenar el escritorio de avisos, solo el enlace real usa esas integraciones. El audio sí es real en ambos modos porque solo suena al activar Music Mode.
+        val systemIntegration = linkMode == DesktopLinkMode.REAL_TCP
         return when (platform) {
             DesktopOsPlatform.GNU_LINUX -> OsPortBundle(
                 platform = DesktopOsPlatform.GNU_LINUX,
-                notificationPort = LinuxFreedesktopNotificationAdapter(),
-                clipboardPort = LinuxClipboardAdapter(),
-                virtualDisplayPort = LinuxVirtualDisplayAdapter(),
-                virtualCameraMicPort = LinuxV4l2CameraMicAdapter(),
-                audioSinkPort = LinuxPipeWireAudioSinkAdapter()
+                notificationPort = if (systemIntegration) LinuxFreedesktopNotificationAdapter.forHost() else LinuxFreedesktopNotificationAdapter(),
+                clipboardPort = if (systemIntegration) LinuxClipboardAdapter.forHost() else LinuxClipboardAdapter(),
+                virtualDisplayPort = if (systemIntegration) LinuxVirtualDisplayAdapter.forHost() else LinuxVirtualDisplayAdapter(),
+                virtualCameraMicPort = if (systemIntegration) LinuxV4l2CameraMicAdapter.forHost() else LinuxV4l2CameraMicAdapter(),
+                audioSinkPort = LinuxPipeWireAudioSinkAdapter.forHost()
             )
             DesktopOsPlatform.WINDOWS -> OsPortBundle(
                 platform = DesktopOsPlatform.WINDOWS,
-                notificationPort = WindowsWinRtNotificationAdapter(),
-                clipboardPort = WindowsWin32ClipboardAdapter(),
-                virtualDisplayPort = WindowsIddCxDisplayAdapter(),
+                notificationPort = if (systemIntegration) WindowsWinRtNotificationAdapter.forHost() else WindowsWinRtNotificationAdapter(),
+                clipboardPort = if (systemIntegration) WindowsWin32ClipboardAdapter.forHost() else WindowsWin32ClipboardAdapter(),
+                virtualDisplayPort = if (systemIntegration) WindowsIddCxDisplayAdapter.forHost() else WindowsIddCxDisplayAdapter(),
                 virtualCameraMicPort = WindowsDirectShowCameraMicAdapter(),
-                audioSinkPort = WindowsWasapiAudioSinkAdapter()
+                audioSinkPort = WindowsWasapiAudioSinkAdapter.forHost()
             )
         }
     }
@@ -77,20 +90,42 @@ object OsAdapterFactory {
     /**
      * Ensambla el servicio de aplicación hexagonal completo listo para conectarse al panel gráfico de escritorio.
      */
-    fun createDesktopService(platform: DesktopOsPlatform = detectHostPlatform()): DesktopConnectionService {
-        val bundle = createPortBundle(platform)
-        // [DECISIÓN TÉCNICA]: Se inyecta DummyRustCoreBridge mientras se compila el binding JNI de core-rust para desktop JVM.
-        val rustCore = DummyRustCoreBridge()
-        val transportAdapter = MultiChannelTransportAdapter(rustCore)
+    fun createDesktopService(
+        platform: DesktopOsPlatform = detectHostPlatform(),
+        rustCore: RustCoreBridgeContract = NativeCoreLoader.loadOrDummy(),
+        preferences: DesktopPreferencesOutboundPort = FileDesktopPreferencesAdapter(),
+        linkModeOverride: DesktopLinkMode? = DesktopLinkMode.environmentOverride(),
+        identityPort: DesktopIdentityOutboundPort = FileDesktopIdentityAdapter()
+    ): DesktopConnectionService {
+        val linkMode = DesktopLinkMode.resolve(linkModeOverride, preferences.isRealLinkPreferred())
+        val bundle = createPortBundle(platform, linkMode)
+        val wifiAllowed = linkMode == DesktopLinkMode.REAL_TCP && preferences.isWifiLinkAllowed()
+        val (transportPort, phoneEventPort) = LinkPortsFactory.create(
+            linkMode = linkMode,
+            rustCore = rustCore,
+            wifiAllowed = wifiAllowed,
+            h264Supported = bundle.virtualCameraMicPort::supportsH264,
+            identityPort = identityPort
+        )
         return DesktopConnectionService(
             aggregate = DesktopSessionAggregate(),
             rustCore = rustCore,
-            transportPort = transportAdapter,
+            transportPort = transportPort,
             notificationPort = bundle.notificationPort,
             clipboardPort = bundle.clipboardPort,
             virtualDisplayPort = bundle.virtualDisplayPort,
             virtualCameraMicPort = bundle.virtualCameraMicPort,
-            audioSinkPort = bundle.audioSinkPort
+            audioSinkPort = bundle.audioSinkPort,
+            phoneEventPort = phoneEventPort,
+            localDeviceId = identityPort.localIdentity().deviceId,
+            linkMode = LinkModeInfo(
+                label = linkMode.displayLabel,
+                realActive = linkMode == DesktopLinkMode.REAL_TCP,
+                lockedByEnvironment = linkModeOverride != null,
+                wifiActive = wifiAllowed
+            ),
+            preferencesPort = preferences,
+            identityPort = identityPort
         )
     }
 }
