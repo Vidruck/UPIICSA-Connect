@@ -2,7 +2,7 @@
 
 Este documento controla el avance real del proyecto **UPIICSA-Connect**, detalla los entregables de cada fase y establece el porcentaje verificado de cumplimiento. Toda modificación al código fuente o a los contratos debe reflejarse aquí conforme a [`CONTRIBUTING.md`](../CONTRIBUTING.md).
 
-> **Última actualización:** 2026-12-03 — intervención **IA-017** (identidad persistente `AndroidKeyStore`/ECDSA y equipos de confianza, protocolo v3 `IdentityProof`, enlace real por omisión con vista guía sin teléfono, cierre de `B-18` y `B-19`, preparación de **`v1.0.0`**). Antes: **IA-016** (primera campaña con teléfono físico: 34 casos, 17 bugs corregidos; ver [`PRUEBAS_DISPOSITIVO.md`](PRUEBAS_DISPOSITIVO.md) y [`BUGS.md`](BUGS.md)). Primera liberación: `v0.1.0-alpha`; liberación objetivo: **`v1.0.0`** (ver [`CHANGELOG.md`](../CHANGELOG.md)).
+> **Última actualización:** 2026-12-04 — mantenimiento **P0/P1/P2 (IA-018 a IA-020)** sobre `dev` (endurecimiento de recursos nativos, optimizaciones de ruta caliente e higiene de notificaciones/documentación tras **`v1.0.0`**). Antes: **IA-017** (identidad persistente `AndroidKeyStore`/ECDSA y equipos de confianza, protocolo v3 `IdentityProof`, enlace real por omisión con vista guía sin teléfono, cierre de `B-18` y `B-19`, publicación **`v1.0.0`**) e **IA-016** (primera campaña con teléfono físico: 34 casos, 17 bugs corregidos; ver [`PRUEBAS_DISPOSITIVO.md`](PRUEBAS_DISPOSITIVO.md) y [`BUGS.md`](BUGS.md)). Primera liberación: `v0.1.0-alpha`; liberación estable: **`v1.0.0`** (ver [`CHANGELOG.md`](../CHANGELOG.md)).
 
 ---
 
@@ -11,7 +11,7 @@ Este documento controla el avance real del proyecto **UPIICSA-Connect**, detalla
 | Fase | Nombre de la Fase | Estado | Cumplimiento |
 | :--- | :--- | :--- | :---: |
 | **Fase 1** | Cimientos, Gobernanza, Arquitectura Base, Tema UPIICSA y Contratos | **Completada** | **100%** |
-| **Fase 2** | Core Nativo Rust (Transporte Priorizado, Framing CRC32, Protocolo y DSP *Music Mode*) | **Completada (Core 0.3.0 con JNA/JNI; protocolo v2 completo; H.264 por hardware en Android y Opus con `MediaCodec`/`libopus`)** | **100%** |
+| **Fase 2** | Core Nativo Rust (Transporte Priorizado, Framing CRC32, Protocolo y DSP *Music Mode*) | **Completada (Core 0.3.0 con JNA/JNI; protocolo v3 completo; codificación/validación FFI sin copias intermedias; H.264 por hardware en Android y Opus con `MediaCodec`/`libopus`)** | **100%** |
 | **Fase 3** | Conectividad Real USB (AOAv2/ADB) y Fallback Inalámbrico (Wi-Fi/Bluetooth) | **En Progreso (USB con `adb reverse` y Wi-Fi LAN con DNS-SD o IP manual, canal cifrado AES-256-GCM tras ECDH + SAS, identidad persistente EC P-256 en `AndroidKeyStore` / escritorio y equipos de confianza; enlace real por omisión; pendientes por hardware: Bluetooth y AOAv2)** | **97%** |
 | **Fase 4** | Resolución de Notificaciones y Portapapeles Bidireccional | **Código completo (portapapeles y notificaciones reales en GNU/Linux, Windows y Android; botones de resolución en D-Bus y en los toasts de Windows; validación en dispositivo pendiente en la lista de verificación)** | **100%** |
 | **Fase 5** | Music Mode y Cámara/Micrófono Virtual para Videollamadas | **En Progreso (captura real en Android con H.264, Opus y corrección de giro; cámara y micrófono virtuales en GNU/Linux; pendiente por controladores: dispositivos virtuales en Windows)** | **90%** |
@@ -72,7 +72,7 @@ Este documento controla el avance real del proyecto **UPIICSA-Connect**, detalla
 - [ ] Canal de respaldo Bluetooth RFCOMM / L2CAP para control y notificaciones sin red Wi-Fi.
 - [x] *(IA-008)* Reensamblado de flujo y vigilancia de latidos (umbral de 3 s de `LinkSupervisorConfig`) integrados en los adaptadores reales; el cierre del enlace emite `PhoneEvent.LinkClosed` y finaliza la sesión.
 - [x] *(IA-015)* Reconexión automática USB → Wi-Fi: si cae el cable y el Wi-Fi está permitido, el escritorio espera la reconexión por la red local y Android reconecta solo con el ordenador descubierto (nuevo emparejamiento y confirmación del PIN).
-- [x] *(IA-010)* Versión de protocolo en `HandshakeHello` (`PROTOCOL_VERSION = 1` en Rust y Kotlin, vector binario compartido): si el otro extremo usa otra versión, el escritorio y Android cierran el enlace con un motivo legible.
+- [x] *(IA-010 / IA-017)* Versión de protocolo en `HandshakeHello` (introducida en `v1`, actualmente `PROTOCOL_VERSION = 3` en Rust y Kotlin con vector binario compartido): si el otro extremo usa otra versión, el escritorio y Android cierran el enlace con un motivo legible.
 
 ### Fase 4: Notificaciones Resolvibles y Portapapeles — **100% Completada (código)**
 - [x] Modelos `PhoneNotificationItem` y `NotificationResolutionAction` (Responder en línea, Marcar como leído, Descartar).
@@ -135,9 +135,9 @@ Este documento controla el avance real del proyecto **UPIICSA-Connect**, detalla
 | Prioridad USB (1ª) sobre Wi-Fi/BT (2ª) | **Cumple** | `transport.rs`, `link_supervisor.rs`, `DesktopSessionAggregate.kt` y pruebas |
 | Tema UPIICSA-IPN Light y Dark adaptable | **Cumple** | `UpiicsaTheme.kt` + capturas `desktopApp/build/screenshots/*-{light,dark}.png` |
 | Comentarios en español solo por clase/función + etiquetas dummy/técnicas | **Cumple** | Auditoría automatizada de declaraciones sin bloque doc y de comentarios en línea (IA-006) |
-| Pruebas unitarias del core Rust (`cargo test`) | **Cumple** | 24 pruebas, `cargo clippy --all-targets -- -D warnings` (anfitrión y `aarch64-linux-android`), `cargo fmt --check` |
-| Pruebas Kotlin (`./gradlew :shared:desktopTest :desktopApp:desktopTest`) | **Cumple** | 21 pruebas en verde |
-| Compilación Android (`./gradlew :androidApp:assembleDebug`) | **Cumple** | APK debug y de liberación firmado con `libupiicsa_core_rs.so` en 4 ABI; lint sin errores; no se ejecutó en emulador ni dispositivo |
+| Pruebas unitarias del core Rust (`cargo test`) | **Cumple** | 26 pruebas, `cargo clippy --all-targets -- -D warnings` (anfitrión y `aarch64-linux-android`), `cargo fmt --check` |
+| Pruebas Kotlin (`./gradlew :shared:desktopTest :desktopApp:desktopTest`) | **Cumple** | 26 pruebas `shared`, 63 pruebas `desktopApp` (57 activas, 6 omitidas de `UPIICSA_PRUEBAS_SO_REAL`) y 20 pruebas `androidApp` |
+| Compilación Android (`./gradlew :androidApp:assembleDebug`) | **Cumple** | APK debug y release R8 firmado con `libupiicsa_core_rs.so` en 4 ABI; lint sin errores; validado en campaña física de 34 casos (`IA-016`, `PRUEBAS_DISPOSITIVO.md`; `AndroidKeyStore` v3 y P0/P1/P2 pendientes de campaña física de `v1.0.1`) |
 | Instaladores con core nativo | **Cumple** | `.deb`/`.AppImage` verificados localmente (binario incluido y cargado: `native=true version=0.3.0`); `.msi` verificado en el runner Windows de CI |
 
 ---
@@ -181,11 +181,12 @@ Pendiente para la sesión con teléfono conectado (no se usa emulador):
 
 ## Hoja de Ruta de Pendientes por Versión
 
-Ordena los entregables aún sin marcar (`[ ]`) en versiones incrementales. Cada versión se libera con una etiqueta `vX.Y.Z[-alpha|-beta]` sobre `dev` (ver `.github/workflows/release.yml`). Los simuladores (`DummyPhoneEventStreamAdapter`, repositorios Android) se conservan como modo por omisión hasta que el reemplazo real se verifique.
+Ordena los entregables aún sin marcar (`[ ]`) en versiones incrementales. Cada versión se libera con una etiqueta `vX.Y.Z[-alpha|-beta]` sobre `dev` o `master` (ver `.github/workflows/release.yml`). Desde `v1.0.0` (IA-017), el enlace real es el modo por omisión y los simuladores (`DummyPhoneEventStreamAdapter`, repositorios Android) se conservan como modo demostración cuando no hay dispositivo conectado.
 
 | Versión | Fase(s) | Entregables | Puertos / Adaptadores / Repositorios afectados | Criterio de verificación |
 | :--- | :--- | :--- | :--- | :--- |
 | **v0.1.0-alpha** *(liberada en IA-007)* | 2, 6 | Binding JNI en Android, core nativo empaquetado, CI y liberación automatizada multiplataforma, APK firmado. | `JniRustCoreBridge`, `NativeCoreLoader`, `desktopApp/build.gradle.kts`, `.github/workflows/*` | CI en verde; artefactos publicados con `SHA256SUMS.txt`. |
 | **v0.2.0 – v0.6.0** *(integrados y verificados en IA-008 a IA-016)* | 3, 4, 5, 6 | Enlace real USB/Wi-Fi, notificaciones resolubles con botones del S.O., portapapeles sin eco, emparejamiento ECDH + SAS + AES-256-GCM, *Music Mode* real (`pacat`/Java Sound), cámara/micrófono virtuales (Linux) con H.264/Opus y monitor secundario por espejo con retorno táctil. | `TcpLinkTransportAdapter`, `SocketPhoneEventStreamAdapter`, `AndroidSocketLinkRepository`, `RealMediaStreamer`, `AndroidDisplayDecoder` | Probado en bucle local y en campaña física de 34 casos (`PRUEBAS_DISPOSITIVO.md`). |
-| **v1.0.0** *(lista en IA-017)* | 3, 6 | Identidad persistente EC P-256 (`AndroidKeyStore` / escritorio), prueba `IdentityProof` (protocolo v3), equipos de confianza, enlace real por omisión con vista guía, cierre `B-18` y `B-19`, R8, AppImage delta, revisión de seguridad y publicación estable en `master`. | `DeviceIdentity`, `FileDesktopIdentityAdapter`, `AndroidKeystoreIdentityRepository`, `DesktopConnectionService`, `AndroidConnectionViewModel`, `.github/workflows/release.yml` | Pruebas Rust/Kotlin/Android/R8/lint en verde; etiqueta `v1.0.0` sobre `master`. |
+| **v1.0.0** *(liberada en IA-017)* | 3, 6 | Identidad persistente EC P-256 (`AndroidKeyStore` / escritorio), prueba `IdentityProof` (protocolo v3), equipos de confianza, enlace real por omisión con vista guía, cierre `B-18` y `B-19`, R8, AppImage delta, revisión de seguridad y publicación estable en `master`. | `DeviceIdentity`, `FileDesktopIdentityAdapter`, `AndroidKeystoreIdentityRepository`, `DesktopConnectionService`, `AndroidConnectionViewModel`, `.github/workflows/release.yml` | Pruebas Rust/Kotlin/Android/R8/lint en verde; etiqueta `v1.0.0` sobre `master`. |
+| **v1.0.1** *(mantenimiento en `dev`, IA-018 a IA-020)* | 2, 3, 4, 5, 6 | Endurecimiento P0 (cierre seguro `libopus`, cámara, `MediaCodec` y salida limpia del escritorio), optimizaciones P1 (FFI sin copias, `FrameCipher`, `AnnexBSplitter`, `FrameReassembler`, `xdotool -`, búferes cámara, ticker dummy) e higiene P2 (tope de notificaciones y docs). | `transport.rs`, `ffi_bridge.rs`, `jni_bridge.rs`, `FrameCipher`, `AnnexBSplitter`, `FrameReassembler`, `AndroidDisplayDecoder`, `LinuxVirtualDisplayAdapter`, `NotificationListenerHub`, `AndroidConnectionViewModel` | Suites Rust/Kotlin/Android/R8/lint completas en verde tras cada bloque. |
 | **v1.1.0+** *(post-1.0.0, hardware/drivers)* | 3, 5, 6 | Bluetooth RFCOMM/L2CAP, USB AOAv2, pantalla extendida EVDI/IddCx, captura Wayland (`ScreenCast`), cámara/mic virtual Windows, firma de código `.msi`, campaña física adicional (WhatsApp `RemoteInput`, `v4l2loopback`, Windows real y TalkBack). | Adaptadores nativos pendientes | Validación en hardware/controladores específicos. |

@@ -917,7 +917,10 @@ class AndroidConnectionViewModel(
                         if (!state.featureToggles.syncNotifications) {
                             state
                         } else {
-                            state.copy(notifications = listOf(item) + state.notifications.filterNot { it.notificationId == item.notificationId })
+                            state.copy(
+                                notifications = (listOf(item) + state.notifications.filterNot { it.notificationId == item.notificationId })
+                                    .take(MAX_NOTIFICATIONS)
+                            )
                                 .withLog(ActivityCategory.NOTIFICATION, "${item.appName} espejada al ordenador")
                         }
                     }
@@ -982,7 +985,7 @@ class AndroidConnectionViewModel(
             viewModelScope.launch {
                 _uiState.first { it.userDataAllowed || it.status != ConnectionStatus.CONNECTED }
                 // [DECISIÓN TÉCNICA]: Se releen las notificaciones activas al confirmar el PIN; las publicadas durante la espera no pasaron por el flujo de nuevas.
-                val active = notificationSource().loadActiveNotifications().filterNot { it.isResolved }
+                val active = notificationSource().loadActiveNotifications().filterNot { it.isResolved }.take(MAX_NOTIFICATIONS)
                 _uiState.update { it.copy(notifications = active) }
                 if (_uiState.value.featureToggles.syncNotifications) {
                     active.forEach { socketLinkRepository.publishNotification(it) }
@@ -991,7 +994,10 @@ class AndroidConnectionViewModel(
                     if (_uiState.value.featureToggles.syncNotifications) {
                         socketLinkRepository.publishNotification(item)
                         _uiState.update { state ->
-                            state.copy(notifications = listOf(item) + state.notifications.filterNot { it.notificationId == item.notificationId })
+                            state.copy(
+                                notifications = (listOf(item) + state.notifications.filterNot { it.notificationId == item.notificationId })
+                                    .take(MAX_NOTIFICATIONS)
+                            )
                                 .withLog(ActivityCategory.NOTIFICATION, "${item.appName} espejada al ordenador")
                         }
                     }
@@ -1235,6 +1241,7 @@ class AndroidConnectionViewModel(
 
     companion object {
         private const val FALLBACK_DELAY_MS = 1_500L
+        private const val MAX_NOTIFICATIONS = 30
 
         /**
          * Construye una instancia por defecto del ViewModel inyectando los repositorios de la capa Model; sin `context`

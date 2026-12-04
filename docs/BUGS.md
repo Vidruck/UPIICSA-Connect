@@ -131,7 +131,7 @@ Bugs encontrados en la primera prueba con un teléfono físico (2026-12-03, inte
 ### B-19 — Vista previa de la cámara simulada en el escritorio *(Baja, corregido)*
 - **Observado:** el escritorio recibía los cuadros reales (contador en aumento) pero su vista previa seguía siendo la ilustración.
 - **Causa:** `DesktopConnectionService` enviaba las tramas al adaptador virtual del S.O. sin exponer el último JPEG a la interfaz.
-- **Corrección:** `SessionObservationUseCase` expone `cameraPreviewJpeg: StateFlow<ByteArray?>` (actualizado a ~12 fps para cuadros JPEG válidos) y `MediaScreen` lo decodifica con Skia sobre Compose Desktop manteniendo el respaldo simulado cuando corresponde.
+- **Corrección:** `SessionObservationUseCase` expone `cameraPreviewJpeg: StateFlow<ByteArray?>` (actualizado a ~12 fps para cuadros JPEG válidos) y `MediaScreen` lo decodifica con Skia sobre Compose Desktop manteniendo el respaldo simulado cuando corresponde. *(Nota: cuando se negocia cámara H.264 hacia `v4l2loopback`, el video alimenta la cámara virtual del sistema y el panel muestra el marcador de posición.)*
 - **Prueba de regresión:** `DesktopConnectionServiceTest`.
 
 ---

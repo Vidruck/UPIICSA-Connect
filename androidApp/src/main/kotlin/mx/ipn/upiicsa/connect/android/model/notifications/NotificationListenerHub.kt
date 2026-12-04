@@ -100,7 +100,7 @@ class NotificationListenerHub {
      */
     fun onListenerConnected(executor: NotificationActionExecutor, initial: List<PhoneNotificationItem>) {
         this.executor = executor
-        activeItems.value = initial
+        activeItems.value = initial.take(MAX_ACTIVE_NOTIFICATIONS)
         connected.value = true
     }
 
@@ -116,7 +116,9 @@ class NotificationListenerHub {
      * Agrega o reemplaza una notificación publicada y la anuncia a los suscriptores.
      */
     fun onPosted(item: PhoneNotificationItem) {
-        activeItems.update { current -> listOf(item) + current.filterNot { it.notificationId == item.notificationId } }
+        activeItems.update { current ->
+            (listOf(item) + current.filterNot { it.notificationId == item.notificationId }).take(MAX_ACTIVE_NOTIFICATIONS)
+        }
         postedItems.tryEmit(item)
     }
 
@@ -152,6 +154,7 @@ class NotificationListenerHub {
     }
 
     companion object {
+        const val MAX_ACTIVE_NOTIFICATIONS = 50
 
         /**
          * Instancia única del proceso: Android crea el servicio y el ViewModel por separado y ambos la comparten.
