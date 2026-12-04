@@ -10,7 +10,7 @@ Pull Requests hacia `dev`; el alcance del mensaje (`feat(android)`, `docs`, etc.
 
 | Dato | Valor |
 | :--- | :--- |
-| Commits totales | 55 |
+| Commits totales | 57 |
 | Fusiones (Pull Requests) | 7 |
 | Primer commit | 2026-11-18 |
 | Último commit | 2026-12-03 |
@@ -20,8 +20,8 @@ Pull Requests hacia `dev`; el alcance del mensaje (`feat(android)`, `docs`, etc.
 
 | Tipo | Cantidad |
 | :--- | ---: |
-| `feat` | 28 |
-| `docs` | 13 |
+| `feat` | 29 |
+| `docs` | 14 |
 | `merge` | 6 |
 | `ci` | 3 |
 | `chore` | 3 |
@@ -87,3 +87,5 @@ Pull Requests hacia `dev`; el alcance del mensaje (`feat(android)`, `docs`, etc.
 | 53 | 2026-12-02 | `9384917` |  | docs: regenerar el historial de commits |
 | 54 | 2026-12-03 | `81bca9f` |  | fix: corregir los bugs encontrados en la prueba con teléfono físico |
 | 55 | 2026-12-03 | `544cc4d` |  | docs: informe de pruebas con teléfono físico, registro de bugs y capturas reales; intervención IA-016 |
+| 56 | 2026-12-03 | `a8d3961` |  | docs: regenerar el historial de commits |
+| 57 | 2026-12-03 | `51dea1a` |  | feat: identidad persistente, enlace real por omisión, cierre B-18/B-19 y preparación v1.0.0; intervención IA-017 |
