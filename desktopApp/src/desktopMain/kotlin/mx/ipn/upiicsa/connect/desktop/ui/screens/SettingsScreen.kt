@@ -159,7 +159,7 @@ fun SettingsScreen(controller: DesktopPanelController, local: DesktopPanelLocalS
             }
         }
         SectionCard(title = "Acerca de", icon = Icons.Rounded.Info) {
-            UpiicsaWordmark(subtitle = "Escritorio ${controller.platformLabel} · Versión 1.0.0")
+            UpiicsaWordmark(subtitle = "Escritorio ${controller.platformLabel} · Versión 1.0.1")
             Text(
                 text = "Plataforma de convergencia entre equipos de escritorio Windows / GNU/Linux y dispositivos Android. " +
                     "Todos los derechos reservados al equipo desarrollador.",

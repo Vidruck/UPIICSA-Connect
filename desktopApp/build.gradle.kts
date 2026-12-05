@@ -81,7 +81,7 @@ compose.desktop {
         nativeDistributions {
             targetFormats(TargetFormat.Deb, TargetFormat.Msi)
             packageName = "UPIICSA-Connect"
-            packageVersion = "1.0.0"
+            packageVersion = "1.0.1"
             description = "Convergencia PC - Android UPIICSA-IPN"
             vendor = "Equipo UPIICSA-Connect"
             copyright = "Todos los derechos reservados al equipo desarrollador."
