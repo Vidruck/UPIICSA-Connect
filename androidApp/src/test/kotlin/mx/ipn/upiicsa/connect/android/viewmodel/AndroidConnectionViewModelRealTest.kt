@@ -301,4 +301,52 @@ class AndroidConnectionViewModelRealTest {
             }
         }
     }
+
+    /**
+     * Verifica (B-20) que conceder el «Acceso a notificaciones» con el enlace real abierto no cierre el socket: el
+     * enlace sigue conectado y continúa recibiendo mensajes del ordenador tras `refreshSystemAccess`.
+     */
+    @Test
+    fun concederAccesoANotificacionesConEnlaceActivoNoCierraElSocket(): Unit = runBlocking {
+        ServerSocket().use { server ->
+            server.bind(InetSocketAddress(InetAddress.getLoopbackAddress(), 0))
+            var accessGranted = false
+            val socketRepo = AndroidSocketLinkRepository(core, host = "127.0.0.1", port = server.localPort)
+            val viewModel = AndroidConnectionViewModel(
+                deviceRepository = AndroidDeviceRepository(core),
+                notificationRepository = FakeNotificationBridgeSource(),
+                mediaStreamRepository = AndroidMediaStreamRepository(core),
+                pairingRepository = AndroidPairingRepository(core),
+                socketLinkRepository = socketRepo,
+                notificationAccessChecker = { accessGranted }
+            )
+
+            withTimeout(10_000) {
+                val accepted = async(Dispatchers.IO) { server.accept() }
+                viewModel.setRealLinkEnabled(true)
+                viewModel.connectToDesktop(socketRepo.usbDesktop)
+                val desktopChannel = FrameSocketChannel(accepted.await(), core, TransportType.USB_CABLE)
+                val readerJob = launch { desktopChannel.incoming().collect { } }
+                desktopChannel.send(ChannelMessage.HandshakeHello(ConnectionDirection.DESKTOP_TO_MOBILE, "PC-Prueba", 111_222))
+                while (viewModel.uiState.value.pairingPin != 111_222) {
+                    delay(20)
+                }
+
+                accessGranted = true
+                viewModel.refreshSystemAccess()
+                assertTrue(viewModel.uiState.value.notificationAccessGranted)
+
+                desktopChannel.send(ChannelMessage.ClipboardText(ContentOrigin.DESKTOP, "despues de conceder acceso"))
+                while (viewModel.uiState.value.clipboardText != "despues de conceder acceso") {
+                    delay(20)
+                }
+                assertEquals(ConnectionStatus.CONNECTED, viewModel.uiState.value.status)
+                assertTrue(socketRepo.isConnected)
+
+                readerJob.cancel()
+                desktopChannel.close()
+                viewModel.disconnectDesktop()
+            }
+        }
+    }
 }

@@ -157,7 +157,8 @@ class AndroidConnectionViewModel(
     private val displayDecoder: AndroidDisplayDecoder? = null,
     private val identityProvider: DeviceIdentityProvider? = null,
     private val trustedPeerRepository: TrustedPeerRepository? = null,
-    private val clock: () -> Long = System::currentTimeMillis
+    private val clock: () -> Long = System::currentTimeMillis,
+    private val notificationAccessChecker: (() -> Boolean)? = null
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(
@@ -170,6 +171,7 @@ class AndroidConnectionViewModel(
     val uiState: StateFlow<AndroidConnectionUiState> = _uiState.asStateFlow()
 
     private var sessionJobs: List<Job> = emptyList()
+    private var notificationMirrorJob: Job? = null
     private var musicJob: Job? = null
     private var microphoneJob: Job? = null
     private var frameJob: Job? = null
@@ -385,18 +387,15 @@ class AndroidConnectionViewModel(
      */
     fun refreshSystemAccess() {
         refreshPermissions()
-        val granted = systemNotificationRepository?.isAccessGranted() == true
+        val granted = notificationAccessChecker?.invoke() ?: (systemNotificationRepository?.isAccessGranted() == true)
         val state = _uiState.value
         val newlyGranted = granted && !state.notificationAccessGranted
         if (granted != state.notificationAccessGranted) {
             _uiState.update { it.copy(notificationAccessGranted = granted) }
             if (state.useRealLink) {
                 if (socketLinkRepository.isConnected && newlyGranted) {
-                    viewModelScope.launch {
-                        val active = notificationSource().loadActiveNotifications()
-                        _uiState.update { it.copy(notifications = active) }
-                        startRealSessionStreams()
-                    }
+                    // [DECISIÓN TÉCNICA]: Solo se reinicia el espejo de notificaciones; reiniciar todos los flujos cancelaba la lectura del socket (lo que lo cierra) y la nueva lectura sobre el socket cerrado cerraba la app (B-20).
+                    restartNotificationMirroring()
                 } else if (!socketLinkRepository.isConnected) {
                     cargarEstadoInicial()
                 }
@@ -891,6 +890,8 @@ class AndroidConnectionViewModel(
      */
     private fun startSessionStreams(transport: TransportType) {
         sessionJobs.forEach { it.cancel() }
+        notificationMirrorJob?.cancel()
+        notificationMirrorJob = null
         sessionJobs = listOf(
             viewModelScope.launch {
                 deviceRepository.linkTelemetryStream(transport).collect { telemetry ->
@@ -978,36 +979,45 @@ class AndroidConnectionViewModel(
      */
     private fun startRealSessionStreams() {
         sessionJobs.forEach { it.cancel() }
+        restartNotificationMirroring()
         sessionJobs = listOf(
             viewModelScope.launch {
                 socketLinkRepository.events().collect { event -> applyDesktopLinkEvent(event) }
-            },
-            viewModelScope.launch {
-                _uiState.first { it.userDataAllowed || it.status != ConnectionStatus.CONNECTED }
-                // [DECISIÓN TÉCNICA]: Se releen las notificaciones activas al confirmar el PIN; las publicadas durante la espera no pasaron por el flujo de nuevas.
-                val active = notificationSource().loadActiveNotifications().filterNot { it.isResolved }.take(MAX_NOTIFICATIONS)
-                _uiState.update { it.copy(notifications = active) }
-                if (_uiState.value.featureToggles.syncNotifications) {
-                    active.forEach { socketLinkRepository.publishNotification(it) }
-                }
-                notificationSource().incomingNotifications().collect { item ->
-                    if (_uiState.value.featureToggles.syncNotifications) {
-                        socketLinkRepository.publishNotification(item)
-                        _uiState.update { state ->
-                            state.copy(
-                                notifications = (listOf(item) + state.notifications.filterNot { it.notificationId == item.notificationId })
-                                    .take(MAX_NOTIFICATIONS)
-                            )
-                                .withLog(ActivityCategory.NOTIFICATION, "${item.appName} espejada al ordenador")
-                        }
-                    }
-                }
             }
         ) + listOfNotNull(systemClipboardRepository?.let { clipboard ->
             viewModelScope.launch {
                 clipboard.changes().collect { text -> publishPhoneClipboardChange(text) }
             }
         })
+    }
+
+    /**
+     * Reinicia solo el espejo de notificaciones del enlace real sin tocar la lectura del socket, que debe recolectarse
+     * una sola vez por conexión.
+     */
+    private fun restartNotificationMirroring() {
+        notificationMirrorJob?.cancel()
+        notificationMirrorJob = viewModelScope.launch {
+            _uiState.first { it.userDataAllowed || it.status != ConnectionStatus.CONNECTED }
+            // [DECISIÓN TÉCNICA]: Se releen las notificaciones activas al confirmar el PIN; las publicadas durante la espera no pasaron por el flujo de nuevas.
+            val active = notificationSource().loadActiveNotifications().filterNot { it.isResolved }.take(MAX_NOTIFICATIONS)
+            _uiState.update { it.copy(notifications = active) }
+            if (_uiState.value.featureToggles.syncNotifications) {
+                active.forEach { socketLinkRepository.publishNotification(it) }
+            }
+            notificationSource().incomingNotifications().collect { item ->
+                if (_uiState.value.featureToggles.syncNotifications) {
+                    socketLinkRepository.publishNotification(item)
+                    _uiState.update { state ->
+                        state.copy(
+                            notifications = (listOf(item) + state.notifications.filterNot { it.notificationId == item.notificationId })
+                                .take(MAX_NOTIFICATIONS)
+                        )
+                            .withLog(ActivityCategory.NOTIFICATION, "${item.appName} espejada al ordenador")
+                    }
+                }
+            }
+        }
     }
 
     /**
@@ -1221,7 +1231,8 @@ class AndroidConnectionViewModel(
      * Cancela todos los flujos de sesión y multimedia.
      */
     private fun stopAllStreams() {
-        (sessionJobs + listOfNotNull(musicJob, microphoneJob, frameJob, realMusicJob, realCameraJob)).forEach { it.cancel() }
+        (sessionJobs + listOfNotNull(notificationMirrorJob, musicJob, microphoneJob, frameJob, realMusicJob, realCameraJob)).forEach { it.cancel() }
+        notificationMirrorJob = null
         if (realMusicJob != null) {
             linkForeground?.stopProjection()
         }

@@ -10,8 +10,8 @@ Pull Requests hacia `dev`; el alcance del mensaje (`feat(android)`, `docs`, etc.
 
 | Dato | Valor |
 | :--- | :--- |
-| Commits totales | 61 |
-| Fusiones (Pull Requests) | 7 |
+| Commits totales | 65 |
+| Fusiones (Pull Requests) | 8 |
 | Primer commit | 2026-11-18 |
 | Último commit | 2026-12-04 |
 | Etiquetas | v0.1.0-alpha v1.0.0 |
@@ -21,11 +21,11 @@ Pull Requests hacia `dev`; el alcance del mensaje (`feat(android)`, `docs`, etc.
 | Tipo | Cantidad |
 | :--- | ---: |
 | `feat` | 29 |
-| `docs` | 15 |
-| `merge` | 6 |
-| `fix` | 3 |
+| `docs` | 16 |
+| `merge` | 7 |
+| `fix` | 4 |
+| `chore` | 4 |
 | `ci` | 3 |
-| `chore` | 3 |
 | `perf` | 1 |
 | `otro` | 1 |
 
@@ -94,3 +94,7 @@ Pull Requests hacia `dev`; el alcance del mensaje (`feat(android)`, `docs`, etc.
 | 59 | 2026-12-04 | `269ced7` |  | fix: prevenir fugas de recursos nativos y fallos P0 en audio, cámara, monitor y cierre; intervención IA-018 |
 | 60 | 2026-12-04 | `e6e95ba` |  | perf: optimizar rutas calientes P1 en FFI Rust, cifrado AES-GCM, video, cámara y puntero X11; intervención IA-019 |
 | 61 | 2026-12-04 | `24cdf43` |  | fix: acotar notificaciones en Android y sincronizar documentación de fases P2; intervención IA-020 |
+| 62 | 2026-12-04 | `c33176f` |  | docs: regenerar el historial de commits tras P0, P1 y P2 |
+| 63 | 2026-12-04 | `5ab88fa` |  | fix: evitar el cierre de la app al conceder el acceso a notificaciones con el enlace activo (B-20); intervención IA-021 |
+| 64 | 2026-12-04 | `d9ebbe4` |  | chore: preparar la liberación v1.0.1 con la corrección de B-20; intervención IA-021 |
+| 65 | 2026-12-04 | `56d3d7c` |  | Fusionar fix/crash-acceso-notificaciones en dev (B-20, v1.0.1) |

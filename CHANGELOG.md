@@ -4,6 +4,20 @@ Todas las versiones se publican en la sección *Releases* del repositorio. Las v
 
 ---
 
+## [1.0.1] — 2026-12-04
+
+Versión de mantenimiento de **UPIICSA-Connect** sobre la `1.0.0`: corrige un cierre de la app Android hallado al probar el APK firmado en un teléfono físico y reúne el endurecimiento de recursos y las optimizaciones posteriores a la `1.0.0`. Mismos artefactos que la `1.0.0` (`.apk`, `.deb`, `.AppImage`, `.tar.gz`, `.msi`, `.zip` y `SHA256SUMS.txt`) con el sufijo `1.0.1`.
+
+### Corregido
+- **B-20:** la app Android se cerraba al conceder el «Acceso a notificaciones» con el enlace real activo (`SocketException` en `onResume`). Ahora solo se reinicia el espejo de notificaciones y el canal termina sin excepción sobre un socket cerrado.
+- **P0 (IA-018):** cierre seguro e idempotente de los decodificadores `libopus`, `MediaCodec`, `CameraDevice` y procesos `pactl`/`pacat`/`adb reverse`; cola acotada de unidades NAL y guardia contra `BufferOverflowException` en el monitor secundario.
+- **P2 (IA-020):** tope de notificaciones retenidas en memoria en Android (50 en el servicio y 30 en la interfaz).
+
+### Cambiado
+- **Rendimiento (IA-019):** codificación y validación de tramas sin copias intermedias en el core Rust, reutilización de `Cipher` AES-256-GCM, segmentación H.264 lineal y búferes de cámara reutilizables.
+
+---
+
 ## [1.0.0] — 2026-12-03
 
 Primera liberación estable de **UPIICSA-Connect** para **GNU/Linux**, **Windows** y **Android**, verificada en pruebas automatizadas y campaña con teléfono físico.

@@ -31,6 +31,7 @@ Bugs encontrados en la primera prueba con un teléfono físico (2026-12-03, inte
 | B-17 | Baja | Android | La notificación de estado dice «cable USB» en una conexión Wi-Fi | Corregido y verificado |
 | B-18 | Baja | Ambos | Cada equipo muestra su propia «Dirección de la conexión» y pueden no coincidir | Corregido (prueba JVM) |
 | B-19 | Baja | Escritorio | La vista previa de la cámara en el escritorio es simulada aunque lleguen cuadros reales | Corregido (prueba JVM) |
+| B-20 | Alta | Android | La app se cierra al conceder el «Acceso a notificaciones» con el enlace real activo | Corregido y verificado |
 
 ---
 
@@ -133,6 +134,14 @@ Bugs encontrados en la primera prueba con un teléfono físico (2026-12-03, inte
 - **Causa:** `DesktopConnectionService` enviaba las tramas al adaptador virtual del S.O. sin exponer el último JPEG a la interfaz.
 - **Corrección:** `SessionObservationUseCase` expone `cameraPreviewJpeg: StateFlow<ByteArray?>` (actualizado a ~12 fps para cuadros JPEG válidos) y `MediaScreen` lo decodifica con Skia sobre Compose Desktop manteniendo el respaldo simulado cuando corresponde. *(Nota: cuando se negocia cámara H.264 hacia `v4l2loopback`, el video alimenta la cámara virtual del sistema y el panel muestra el marcador de posición.)*
 - **Prueba de regresión:** `DesktopConnectionServiceTest`.
+
+### B-20 — Cierre de la app al conceder el «Acceso a notificaciones» con el enlace activo *(Alta, Android)*
+- **Pasos:** con el APK de liberación `v1.0.0` firmado (Samsung Galaxy A30, Android 11), enlazar con el ordenador → pestaña Avisos → «Abrir ajustes de acceso» → conceder el acceso → regresar a la app.
+- **Esperado:** el enlace sigue activo y empiezan a espejarse las notificaciones.
+- **Obtenido:** la app se cerraba (2 de 2 intentos) con `java.net.SocketException: Socket is closed` en `MainActivity.onResume`; el escritorio registraba «El teléfono cerró la conexión».
+- **Causa:** `refreshSystemAccess()` llamaba a `startRealSessionStreams()`, que cancelaba el recolector de `events()`; cancelar `FrameSocketChannel.incoming()` cierra el socket, y el recolector nuevo volvía a leer ese socket ya cerrado en el hilo principal sin capturar la excepción.
+- **Corrección:** al conceder el acceso solo se reinicia el espejo de notificaciones (`restartNotificationMirroring()`, trabajo propio `notificationMirrorJob`); la lectura del socket se recolecta una sola vez por conexión. Además, `FrameSocketChannel.incoming()` termina el flujo sin excepción si el socket ya está cerrado.
+- **Prueba de regresión:** `AndroidConnectionViewModelRealTest.concederAccesoANotificacionesConEnlaceActivoNoCierraElSocket` (falla sin la corrección) y `FrameSocketChannelTest.recolectarTrasElCierreTerminaSinExcepcion`; verificado de nuevo en el teléfono con la compilación de la rama.
 
 ---
 

@@ -51,7 +51,7 @@ Plataforma multiplataforma de convergencia y continuidad entre equipos de escrit
 
 ## Descargas e Instalación
 
-Las versiones compiladas se publican en la sección [*Releases*](https://github.com/Vidruck/UPIICSA-Connect/releases) del repositorio. La versión actual es **`v1.0.0`** (estable, probada con dispositivo físico; ver [`CHANGELOG.md`](CHANGELOG.md)).
+Las versiones compiladas se publican en la sección [*Releases*](https://github.com/Vidruck/UPIICSA-Connect/releases) del repositorio. La versión actual es **`v1.0.1`** (estable, probada con dispositivo físico; ver [`CHANGELOG.md`](CHANGELOG.md)).
 
 | Plataforma | Artefacto | Instalación |
 | :--- | :--- | :--- |
@@ -122,7 +122,7 @@ UPIICSA_PRUEBAS_SO_REAL=1 ./gradlew :desktopApp:desktopTest
 # Instaladores de escritorio del sistema anfitrión (incluyen el core nativo)
 ./gradlew :desktopApp:packageDeb          # GNU/Linux
 ./gradlew :desktopApp:packageMsi          # Windows
-bash packaging/linux/construir-appimage.sh 1.0.0   # .AppImage (tras createDistributable)
+bash packaging/linux/construir-appimage.sh 1.0.1   # .AppImage (tras createDistributable)
 ```
 
 Las pruebas de escritorio guardan capturas de las 7 secciones en modo claro y oscuro en `desktopApp/build/screenshots/`. Mientras no existan los transportes y drivers reales, los datos en vivo (notificaciones, audio, cámara, latidos) provienen de simuladores documentados en [`docs/CONTRATOS_DUMMY.md`](docs/CONTRATOS_DUMMY.md).
