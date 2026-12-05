@@ -4,6 +4,13 @@ Todas las versiones se publican en la sección *Releases* del repositorio. Las v
 
 ---
 
+## [Sin publicar]
+
+### Corregido
+- **B-20:** la app Android se cerraba al conceder el «Acceso a notificaciones» con el enlace real activo (`SocketException` en `onResume`). Ahora solo se reinicia el espejo de notificaciones y el canal termina sin excepción sobre un socket cerrado.
+
+---
+
 ## [1.0.0] — 2026-12-03
 
 Primera liberación estable de **UPIICSA-Connect** para **GNU/Linux**, **Windows** y **Android**, verificada en pruebas automatizadas y campaña con teléfono físico.
