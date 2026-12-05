@@ -49,6 +49,25 @@ class FrameSocketChannelTest {
     }
 
     /**
+     * Verifica (B-20) que volver a recolectar sobre un socket ya cerrado termine el flujo vacío en lugar de lanzar
+     * `SocketException` al recolector, que en Android corre en el hilo principal.
+     */
+    @Test
+    fun recolectarTrasElCierreTerminaSinExcepcion(): Unit = runBlocking {
+        ServerSocket().use { server ->
+            server.bind(InetSocketAddress(InetAddress.getLoopbackAddress(), 0))
+            withTimeout(5_000) {
+                val accepted = async(Dispatchers.IO) { server.accept() }
+                val client = FrameSocketChannel.connect("127.0.0.1", server.localPort, core, TransportType.USB_CABLE)
+                val peer = FrameSocketChannel(accepted.await(), core, TransportType.USB_CABLE)
+                client.close()
+                assertEquals(emptyList(), client.incoming().toList())
+                peer.close()
+            }
+        }
+    }
+
+    /**
      * Verifica el canal cifrado: los mensajes de datos viajan sellados, los latidos en claro y, tras el primer mensaje
      * sellado, un mensaje de datos en claro (inyectado) se descarta.
      */

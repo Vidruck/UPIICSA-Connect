@@ -146,7 +146,13 @@ class FrameSocketChannel(
                     close()
                 }
             }
-            val input = socket.getInputStream()
+            // [DECISIÓN TÉCNICA]: Un socket ya cerrado termina el flujo como un cierre normal del par en lugar de lanzar `SocketException` al recolector (B-20).
+            val input = try {
+                socket.getInputStream()
+            } catch (error: IOException) {
+                watcher.cancel()
+                return@coroutineScope
+            }
             val reassembler = FrameReassembler(rustCore)
             val chunk = ByteArray(READ_CHUNK_BYTES)
             while (true) {
